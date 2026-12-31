@@ -1,0 +1,675 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quaderno</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<style>
+:root{--bg:#f7f8f6;--side:#e8ece7;--ink:#1c2522;--mut:#5d6b66;--acc:#0b6e63;--line:#cfd6d1;color-scheme:light}
+:root[data-theme=dark]{--bg:#171d1c;--side:#1f2725;--ink:#e2e9e6;--mut:#95a5a0;--acc:#5cc8b6;--line:#34403d;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:grid;grid-template-columns:260px 1fr;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif}
+aside{background:var(--side);display:flex;flex-direction:column;gap:8px;padding:12px;min-height:0}
+main{display:flex;flex-direction:column;min-width:0;min-height:0}
+button,input{font:inherit;color:inherit}
+button{background:transparent;border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#search{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px}
+#list{flex:1;overflow:auto}
+#list button{display:block;width:100%;text-align:left;border:0;border-left:3px solid transparent;border-radius:0}
+#list button.on{border-left-color:var(--acc);background:var(--bg)}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+header{padding:10px 16px;border-bottom:1px solid var(--line)}
+#title{flex:1;min-width:140px;background:none;border:0;font:700 22px Literata,Georgia,serif}
+#editor,#preview{flex:1;overflow:auto;padding:20px max(16px,calc((100% - 720px)/2));font:17px/1.65 Literata,Georgia,serif}
+#editor{resize:none;border:0;outline:0;background:none;color:inherit;width:100%}
+#preview{overflow-wrap:anywhere}
+#preview img,#preview video{max-width:100%}
+#preview audio{width:100%}
+#preview iframe{width:100%;height:480px;border:1px solid var(--line)}
+pre{background:var(--side);padding:12px;overflow:auto;border-radius:6px}
+blockquote{margin:0;padding-left:12px;border-left:3px solid var(--acc);color:var(--mut)}
+a,.tag{color:var(--acc);cursor:pointer}
+a.new{opacity:.6;text-decoration-style:dashed}
+#back{padding:8px 16px;border-top:1px solid var(--line);color:var(--mut)}
+#warn{color:#c2410c}
+[hidden]{display:none!important}
+#menu{display:none}
+@media(max-width:700px){
+ body{grid-template-columns:1fr}
+ aside{position:fixed;inset:0 20% 0 0;z-index:2;display:none;box-shadow:0 0 30px #0006}
+ body.open aside{display:flex}
+ #menu{display:inline-block}
+}
+#work{flex:1;display:flex;min-height:0}
+#work>*{flex:1;min-width:0}
+#work.split>*{padding:20px 16px}
+#work.split>#preview{border-left:1px solid var(--line)}
+table{border-collapse:collapse;display:block;overflow:auto}
+td,th{border:1px solid var(--line);padding:4px 10px}
+mark{background:#fde68a;color:#1c2522}
+hr{border:0;border-top:2px solid var(--line);margin:20px 0}
+.callout{border-left:4px solid var(--acc);background:var(--side);padding:8px 14px;margin:12px 0;border-radius:4px}
+.callout summary{font-weight:700;cursor:pointer}
+.warning,.caution{border-color:#d97706}.danger,.error,.bug{border-color:#dc2626}.tip,.success{border-color:#16a34a}
+.embed{border-left:2px solid var(--line);padding-left:12px}
+.props,.fn{color:var(--mut);font-size:.85em}
+#list details>:not(summary){margin-left:12px;width:calc(100% - 12px)}
+summary{cursor:pointer;padding:4px}
+#canvas{flex:1;position:relative;overflow:hidden;touch-action:none;user-select:none;min-height:0}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+#world svg{position:absolute;overflow:visible;width:1px;height:1px}
+.node{position:absolute;overflow:auto;background:var(--bg);border:2px solid var(--c,var(--line));border-radius:8px;padding:8px 12px}
+.node.group{overflow:visible;background:none;pointer-events:none;border-style:dashed}
+.node.group b{pointer-events:auto;position:absolute;top:-28px;left:0;white-space:nowrap;cursor:move}
+.node.sel{box-shadow:0 0 0 3px var(--acc)}
+.node img,.node video{max-width:100%}
+.node textarea{width:100%;height:100%;min-height:30px;pointer-events:auto;background:var(--bg);color:inherit;border:0;resize:none;font:inherit}
+#tools{position:absolute;left:8px;bottom:8px;background:var(--side);padding:6px;border-radius:8px}
+.node:not(.group){display:flex;flex-direction:column;justify-content:safe center;font-size:16px;line-height:1.4}
+.node:not(.group):not(.sel){overflow:hidden}
+.node>*{flex-shrink:0}
+.node :is(h1,h2,h3,h4,h5,h6,p,ul,ol,pre,blockquote,table){margin:.3em 0;line-height:1.25}
+.node>:first-child{margin-top:0}
+.node>:last-child{margin-bottom:0}
+.node img{align-self:flex-start;height:auto}
+</style>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+<aside>
+  <div class="row"><button id="add">Nuova nota</button><button id="addmap">Nuova mappa</button><button id="theme">Tema</button></div>
+  <input id="search" placeholder="Cerca nelle note" aria-label="Cerca nelle note">
+  <nav id="list"></nav>
+  <div id="warn"></div>
+  <button id="login">Accedi con Google</button>
+  <small id="status" role="status"></small>
+  <button id="impdir">Importa cartella del vault</button>
+  <button id="impfile">Importa zip o file</button>
+  <input id="dirpick" type="file" webkitdirectory multiple hidden>
+  <input id="filepick" type="file" multiple hidden>
+  <button id="export">Esporta tutto (.zip)</button>
+</aside>
+<main>
+  <header class="row">
+    <button id="menu">Note</button>
+    <input id="title" aria-label="Titolo">
+    <button id="mode">Leggi</button>
+    <button id="attach">Allega</button>
+    <button id="rec">Registra audio</button>
+    <button id="move">Sposta</button>
+    <button id="del">Elimina</button>
+    <input id="pick" type="file" multiple hidden>
+  </header>
+  <div id="work">
+  <textarea id="editor" placeholder="Scrivi in Markdown. Collega le note con [[Titolo]], trascina o incolla i file."></textarea>
+  <article id="preview" hidden></article>
+  </div>
+  <div id="canvas" hidden>
+    <div id="world"></div>
+    <div id="tools" class="row"><button id="card">Nuova carta</button><button id="link">Collega</button><button id="rm">Rimuovi carta</button><button id="zo">−</button><button id="zi">+</button></div>
+  </div>
+  <div id="back"></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let db=null, notes=new Map(), files=new Map(), urls={}, cur=null, mode=0, depth=0, timer, recorder=null;
+
+// Salvataggio nel browser (IndexedDB)
+function openDB(){return new Promise((ok,no)=>{
+  const r=indexedDB.open('quaderno',1);
+  r.onupgradeneeded=()=>{r.result.createObjectStore('notes',{keyPath:'id'});r.result.createObjectStore('files',{keyPath:'name'})};
+  r.onsuccess=()=>ok(r.result); r.onerror=()=>no(r.error);
+})}
+const all=s=>new Promise((ok,no)=>{const r=db.transaction(s).objectStore(s).getAll();r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+function write(store,fn){
+  if(!db)return;
+  const t=db.transaction(store,'readwrite'); fn(t.objectStore(store));
+  t.onabort=()=>$('warn').textContent='Salvataggio fallito: esporta subito le note.';
+}
+const save=n=>{write('notes',s=>s.put(n));schedule()};
+
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const unesc=s=>s.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&amp;/g,'&');
+const find=t=>{const k=t.split('/').pop().replace(/\.md$/i,'').toLowerCase();return [...notes.values()].find(n=>n.title.toLowerCase()===k)};
+
+function embed(raw){
+  const [target,size]=raw.split('|'), name=target.trim().split('/').pop(), f=files.get(name);
+  if(!f){
+    const n=find(name.split('#')[0]);
+    if(n&&n.canvas)return `<a data-note="${esc(n.title)}">${esc(n.title)}</a>`;
+    if(n&&depth<2){depth++;const h=marked.parse(n.body);depth--;return `<div class="embed"><a data-note="${esc(n.title)}">${esc(n.title)}</a>${h}</div>`}
+    return '<em>File mancante: '+esc(name)+'</em>';
+  }
+  const u=urls[name]||(urls[name]=URL.createObjectURL(f.blob)), t=f.blob.type, a=esc(name);
+  if(t.startsWith('image/'))return `<img src="${u}" alt="${a}" ${+size?'width="'+ +size+'"':''}>`;
+  if(t.startsWith('audio/'))return `<audio controls src="${u}"></audio>`;
+  if(t.startsWith('video/'))return `<video controls src="${u}"></video>`;
+  if(t==='application/pdf')return `<iframe src="${u}" title="${a}"></iframe>`;
+  return `<a href="${u}" download="${a}">${a}</a>`;
+}
+function wiki(raw){
+  const [target,alias]=raw.split('|'), [title,head='']=target.split('#'), t=title.trim()||cur.title;
+  return `<a data-note="${esc(t)}" data-head="${esc(head.trim())}" class="${find(t)?'':'new'}">${esc(alias||target)}</a>`;
+}
+const math=(x,d)=>window.katex?katex.renderToString(x,{displayMode:d,throwOnError:false,output:'html'}):esc(x);
+function ext(name,level,re,start,html,nested){
+  return {name,level,
+    start:src=>src.match(start)?.index,
+    tokenizer(src){const m=re.exec(src);if(!m)return;const t={type:name,raw:m[0],m};
+      if(nested)t.tokens=this.lexer.inlineTokens(m[1]||m[2]);return t},
+    renderer(t){return html(t.m,nested?this.parser.parseInline(t.tokens):'')}};
+}
+if(window.marked)marked.use({gfm:true,breaks:true,extensions:[
+  ext('mathblock','block',/^\$\$([\s\S]+?)\$\$/,/\$\$/,m=>math(m[1],true)),
+  ext('footdef','block',/^\[\^([^\]\s]+)\]:[ \t]*([^\n]*)(?:\n|$)/,/\[\^/,m=>`<div class="fn"><sup>${esc(m[1])}</sup> ${marked.parseInline(m[2])}</div>`),
+  ext('embed','inline',/^!\[\[([^\]]+)\]\]/,/!\[\[/,m=>embed(m[1])),
+  ext('wiki','inline',/^\[\[([^\]]+)\]\]/,/\[\[/,m=>wiki(m[1])),
+  ext('foot','inline',/^\[\^([^\]\s]+)\]/,/\[\^/,m=>`<sup>${esc(m[1])}</sup>`),
+  ext('comment','inline',/^%%[\s\S]*?%%/,/%%/,()=>''),
+  ext('mark','inline',/^==(?=\S)([\s\S]*?\S)==/,/==/,(m,h)=>`<mark>${h}</mark>`,true),
+  ext('dash','inline',/^(?:-- ([^\s-][^\n]*?) --|--([^\s-](?:[^\n]*?[^\s-])?)--)(?!-)/,/--/,(m,h)=>`<del>${h}</del>`,true),
+  ext('math','inline',/^\$(?=\S)([^$\n]*?\S)\$(?!\d)/,/\$/,m=>math(m[1],false)),
+  ext('tag','inline',/^#([\p{L}\d_\/-]*\p{L}[\p{L}\d_\/-]*)/u,/(?<![^\s(])#/,m=>`<span class="tag" data-tag="${m[1]}">#${m[1]}</span>`)
+]});
+function paint(){
+  const box=$('preview');
+  if(!window.marked||!window.DOMPurify){box.textContent='Per l’anteprima serve la connessione a internet: ricarica la pagina.';return}
+  let props='', src=cur.body;
+  src=src.replace(/^---\n([\s\S]*?)\n---(\n|$)/,(m,y)=>{props=`<pre class="props">${esc(y)}</pre>`;return ''});
+  src=src.replace(/^%%[\s\S]*?%%/gm,'');
+  box.innerHTML=DOMPurify.sanitize(props+marked.parse(src),{ADD_TAGS:['iframe'],ADD_ATTR:['target'],
+    ALLOWED_URI_REGEXP:/^(?:(?:https?|mailto|tel|blob):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i});
+  box.querySelectorAll('img[src]').forEach(img=>{
+    const src=img.getAttribute('src'); if(/^(blob:|https?:|data:)/i.test(src))return;
+    let name=src; try{name=decodeURIComponent(src)}catch(e){}
+    name=name.split('/').pop(); const f=files.get(name);
+    if(f)img.src=urls[name]||(urls[name]=URL.createObjectURL(f.blob));
+  });
+  box.querySelectorAll('a[href^="http"]').forEach(a=>{a.target='_blank';a.rel='noopener'});
+  [...box.querySelectorAll('blockquote')].forEach(q=>{
+    const p=q.querySelector(':scope > p'), m=p&&p.innerHTML.match(/^\[!(\w+)\]([+-]?)[ \t]*(.*?)(?:<br>|$)/);
+    if(!m)return;
+    const d=document.createElement('details');d.className='callout '+m[1].toLowerCase();d.open=m[2]!=='-';
+    p.innerHTML=p.innerHTML.slice(m[0].length);
+    d.innerHTML=`<summary>${m[3]||m[1]}</summary>`;d.append(...q.childNodes);q.replaceWith(d);
+  });
+  [...box.querySelectorAll('input[type=checkbox]')].filter(c=>!c.closest('.embed')).forEach((c,i)=>{c.disabled=false;c.onchange=()=>toggle(i)});
+}
+function toggle(i){
+  let k=0,code=false;
+  cur.body=cur.body.split('\n').map(l=>{
+    if(/^\s*```/.test(l))code=!code;
+    if(code)return l;
+    return l.replace(/^(\s*(?:>\s*)*(?:[-*+]|\d+\.)\s+\[)([ xX])(?=\])/,(m,a,x)=>k++===i?a+(x===' '?'x':' '):m);
+  }).join('\n');
+  $('editor').value=cur.body;cur.t=Date.now();save(cur);paint();
+}
+const linkRe=t=>new RegExp('\\[\\['+t.replace(/[.*+?^${}()|\\]/g,'\\$&')+'(?=[\\]|#])','gi');
+
+const openDirs=new Set();
+function renderList(){
+  const q=$('search').value.toLowerCase(), root={d:new Map(),n:[]};
+  for(const n of notes.values()){
+    if(!(n.title+'\n'+n.body).toLowerCase().includes(q))continue;
+    let x=root;
+    for(const k of (n.dir||'').split('/').filter(Boolean)){if(!x.d.has(k))x.d.set(k,{d:new Map(),n:[]});x=x.d.get(k)}
+    x.n.push(n);
+  }
+  const cmp=(a,b)=>a.localeCompare(b,undefined,{numeric:true});
+  const build=(x,path)=>[...[...x.d.keys()].sort(cmp).map(k=>{
+      const p=path+k+'/', d=document.createElement('details'); d.open=!!q||openDirs.has(p);
+      d.innerHTML=`<summary>${esc(k)}</summary>`; d.append(...build(x.d.get(k),p));
+      d.ontoggle=()=>{if(!q)d.open?openDirs.add(p):openDirs.delete(p)};
+      return d;
+    }),
+    ...x.n.sort((a,b)=>cmp(a.title,b.title)).map(n=>{const b=document.createElement('button');b.textContent=n.canvas?'◇ '+n.title.replace(/\.canvas$/,''):n.title;b.className=n===cur?'on':'';b.onclick=()=>show(n);return b})];
+  $('list').replaceChildren(...build(root,''));
+}
+function render(){
+  const map=!!cur.canvas;
+  $('work').hidden=map; $('canvas').hidden=!map;
+  for(const id of ['mode','attach','rec'])$(id).hidden=map;
+  $('editor').hidden=mode===2; $('preview').hidden=mode===0;
+  $('work').className=mode===1?'split':'';
+  $('mode').textContent=['Affianca','Leggi','Scrivi'][mode];
+  if(map)drawCanvas(); else if(mode)paint();
+  const re=linkRe(cur.title), refs=[...notes.values()].filter(n=>n!==cur&&n.body.search(re)>=0);
+  $('back').hidden=!refs.length;
+  $('back').innerHTML='Citata in: '+refs.map(n=>`<a data-note="${esc(n.title)}">${esc(n.title)}</a>`).join(', ');
+}
+function show(n){
+  cur=n; (n.dir||'').split('/').reduce((p,k)=>{if(!k)return p;openDirs.add(p+k+'/');return p+k+'/'},''); $('title').value=n.title; $('editor').value=n.body; $('del').textContent='Elimina';
+  document.body.classList.remove('open'); render(); renderList();
+}
+function unique(name,self){
+  const base=name.replace(/[\\/:*?"<>|\[\]#^]/g,'').trim()||'Senza titolo';
+  let t=base,i=2; while(find(t)&&find(t)!==self)t=base+' '+i++;
+  return t;
+}
+function create(title){
+  const n={id:crypto.randomUUID?crypto.randomUUID():String(Date.now()+Math.random()),title:unique(title),dir:cur?cur.dir||'':'',body:'',t:Date.now()};
+  notes.set(n.id,n); save(n); if(mode===2)mode=0; show(n);
+}
+
+// Allegati
+function insert(note,text){
+  if(!notes.has(note.id))return;
+  if(note.canvas){
+    const d=parse(note); if(!d)return;
+    d.nodes.push({id:newId(),type:'file',file:text.slice(3,-3),x:d.nodes.length*30,y:d.nodes.length*30,width:300,height:220});
+    note.body=JSON.stringify(d,null,'\t'); save(note); if(note===cur)render(); return;
+  }
+  if(note===cur){const e=$('editor');e.setRangeText(text,e.selectionStart,e.selectionEnd,'end');note.body=e.value}
+  else note.body+=text;
+  note.t=Date.now(); save(note); render();
+}
+function addFiles(list,note=cur){
+  for(const f of list){
+    let name=(f.name||'file').replace(/[\[\]\\/|#^]/g,'');
+    if(files.has(name)||name.endsWith('.md'))name=Date.now()+'-'+Math.floor(Math.random()*1000)+'-'+name.replace(/\.md$/,'.txt');
+    const rec={name,blob:f}; files.set(name,rec); write('files',s=>s.put(rec));
+    insert(note,`![[${name}]]\n`);
+  }
+}
+$('rec').onclick=async()=>{
+  if(recorder){recorder.stop();return}
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true}), chunks=[], note=cur;
+    recorder=new MediaRecorder(stream);
+    recorder.ondataavailable=e=>chunks.push(e.data);
+    recorder.onstop=()=>{
+      const type=recorder.mimeType, ext=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm';
+      addFiles([new File(chunks,`Registrazione ${Date.now()}.${ext}`,{type})],note);
+      stream.getTracks().forEach(t=>t.stop()); recorder=null; $('rec').textContent='Registra audio';
+    };
+    recorder.start(); $('rec').textContent='Ferma registrazione';
+  }catch(e){recorder=null;alert('Microfono non disponibile. Controlla i permessi del browser.')}
+};
+
+$('add').onclick=()=>create('Senza titolo');
+$('editor').oninput=()=>{cur.body=$('editor').value;delete cur.demo;cur.t=Date.now();save(cur);clearTimeout(timer);if(mode)timer=setTimeout(paint,300)};
+$('editor').onkeydown=e=>{
+  const t=$('editor'),i=t.selectionStart;
+  const put=(x,from=i)=>{e.preventDefault();t.setRangeText(x,from,t.selectionEnd,'end');t.oninput()};
+  if(e.key==='Tab'&&!e.shiftKey)put('\t');
+  if(e.key==='Enter'&&!e.shiftKey){
+    const start=t.value.lastIndexOf('\n',i-1)+1, line=t.value.slice(start,i);
+    const m=line.match(/^(\s*)([-*+] \[[ xX]\] |[-*+] |\d+\. |> )(.*)$/);
+    if(!m)return;
+    if(!m[3])put('',start);
+    else put('\n'+m[1]+m[2].replace(/\d+/,n=>+n+1).replace(/\[[xX]\]/,'[ ]'));
+  }
+};
+$('title').onchange=()=>{
+  const old=cur.title; cur.title=cur.canvas?canvasName($('title').value.replace(/\.canvas$/i,''),cur):unique($('title').value,cur);
+  const was=old+(cur.canvas?'':'.md'), now=cur.title+(cur.canvas?'':'.md');
+  for(const n of notes.values()){
+    const d=n.canvas&&parse(n); if(!d)continue; let hit=false;
+    d.nodes.forEach(x=>{if(x.file&&x.file.split('/').pop()===was){x.file=x.file.slice(0,-was.length)+now;hit=true}});
+    if(hit){n.body=JSON.stringify(d,null,'\t');save(n)}
+  } $('title').value=cur.title; save(cur);
+  for(const n of notes.values()){const b=n.body.replace(linkRe(old),()=>'[['+cur.title);if(b!==n.body){n.body=b;save(n)}}
+  $('editor').value=cur.body; render(); renderList();
+};
+$('search').oninput=renderList;
+$('mode').onclick=()=>{mode=(mode+1)%3;if(mode===1&&innerWidth<=700)mode=2;render()};
+$('attach').onclick=()=>$('pick').click();
+$('pick').onchange=e=>{addFiles(e.target.files);e.target.value=''};
+$('menu').onclick=()=>document.body.classList.toggle('open');
+$('del').onclick=()=>{
+  if($('del').textContent==='Elimina'){$('del').textContent='Confermi?';return}
+  notes.delete(cur.id); write('notes',s=>s.delete(cur.id));
+  if(cur.gid){local.set('dead',[...local.get('dead',[]),{id:cur.gid,md5:cur.md5}]);schedule()}
+  notes.size?show([...notes.values()][0]):create('Senza titolo');
+};
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();addFiles(e.dataTransfer.files)});
+$('editor').onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();addFiles(e.clipboardData.files)}};
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='e'){e.preventDefault();$('mode').click()}});
+addEventListener('click',e=>{
+  const el=e.target.closest('[data-note],[data-tag]'); if(!el)return;
+  const {note,head,tag}=el.dataset;
+  if(note){
+    const n=find(note); n?show(n):create(note);
+    if(head)[...$('preview').querySelectorAll('h1,h2,h3,h4,h5,h6')].find(h=>h.textContent.trim().toLowerCase()===head.toLowerCase())?.scrollIntoView();
+  }
+  if(tag){$('search').value='#'+tag;renderList();document.body.classList.add('open')}
+});
+function theme(v){document.documentElement.dataset.theme=v;try{localStorage.setItem('theme',v)}catch(e){}}
+$('theme').onclick=()=>theme(document.documentElement.dataset.theme==='dark'?'light':'dark');
+let saved;try{saved=localStorage.getItem('theme')}catch(e){}
+theme(saved||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+
+// Esportazione compatibile con Obsidian
+$('export').onclick=async()=>{
+  if(!window.JSZip){alert('Per esportare serve la connessione a internet: ricarica la pagina.');return}
+  const z=new JSZip();
+  notes.forEach(n=>z.file((n.dir||'')+n.title+(n.canvas?'':'.md'),n.body));
+  files.forEach(f=>z.file((f.dir||'')+f.name,f.blob));
+  const a=document.createElement('a');a.href=URL.createObjectURL(await z.generateAsync({type:'blob'}));a.download='quaderno.zip';a.click();
+};
+
+// Mappe (formato Canvas di Obsidian)
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+function canvasName(base,self){
+  const b=base.replace(/[\\/:*?"<>|\[\]#^]/g,'').trim()||'Mappa';
+  let t=b+'.canvas',i=2; while(find(t)&&find(t)!==self)t=b+' '+(i++)+'.canvas'; return t;
+}
+function parse(n){try{const d=JSON.parse(n.body||'{}');d.nodes||=[];d.edges||=[];return d}catch(e){return null}}
+const COLORS={1:'#e5484d',2:'#e8833a',3:'#d9a400',4:'#30a46c',5:'#0ea5b7',6:'#8e4ec6'};
+const views=new Map(); let cv={};
+const md=t=>window.marked&&window.DOMPurify?DOMPurify.sanitize(marked.parse(t),{ALLOWED_URI_REGEXP:/^(?:(?:https?|mailto|blob):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i}):esc(t);
+function content(n){
+  if(n.type==='group')return `<b>${esc(n.label||'Gruppo')}</b>`;
+  if(n.type==='link')return /^https?:/i.test(n.url)?`<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.url)}</a>`:esc(n.url||'');
+  if(n.type==='file'){
+    const name=(n.file||'').split('/').pop(); if(files.has(name))return embed(name);
+    const x=find(name); if(!x)return 'File mancante: '+esc(name);
+    return `<a data-note="${esc(x.title)}">${esc(x.title)}</a>`+(x.canvas?'':md(x.body));
+  }
+  return md(n.text||'');
+}
+const save_map=()=>{cur.body=JSON.stringify(cv.d,null,'\t');cur.t=Date.now();save(cur)};
+function apply(){const v=cv.v;$('world').style.transform=`translate(${v.x}px,${v.y}px) scale(${v.k})`}
+function drawEdges(){
+  const dirs={top:[0,-1],bottom:[0,1],left:[-1,0],right:[1,0]};
+  const pt=(n,s)=>[n.x+n.width*(1+dirs[s][0])/2,n.y+n.height*(1+dirs[s][1])/2];
+  $('world').querySelector('svg').innerHTML='<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#888"/></marker>'+cv.d.edges.map(e=>{
+    const a=cv.d.nodes.find(n=>n.id===e.fromNode), b=cv.d.nodes.find(n=>n.id===e.toNode); if(!a||!b)return '';
+    const h=Math.abs(b.x-a.x)>Math.abs(b.y-a.y);
+    const s=dirs[e.fromSide]?e.fromSide:h?(b.x>a.x?'right':'left'):(b.y>a.y?'bottom':'top');
+    const t=dirs[e.toSide]?e.toSide:h?(b.x>a.x?'left':'right'):(b.y>a.y?'top':'bottom');
+    const [x1,y1]=pt(a,s),[x2,y2]=pt(b,t),c=Math.max(40,Math.hypot(x2-x1,y2-y1)/3);
+    return `<path fill="none" stroke="${esc(COLORS[e.color]||e.color||'#888')}" stroke-width="2" ${e.toEnd==='none'?'':'marker-end="url(#arr)"'} d="M${x1} ${y1}C${x1+dirs[s][0]*c} ${y1+dirs[s][1]*c} ${x2+dirs[t][0]*c} ${y2+dirs[t][1]*c} ${x2} ${y2}"/>`
+      +(e.label?`<text x="${(x1+x2)/2}" y="${(y1+y2)/2}" text-anchor="middle" fill="currentColor">${esc(e.label)}</text>`:'');
+  }).join('');
+}
+const place=(el,n)=>Object.assign(el.style,{left:n.x+'px',top:n.y+'px',width:n.width+'px',height:n.height+'px'});
+function drawCanvas(){
+  const d=parse(cur), w=$('world'); cv={d,sel:null,link:false,v:views.get(cur.id)};
+  w.replaceChildren(); if(!d){cv.v={x:20,y:20,k:1};w.textContent='Mappa non leggibile.';apply();return}
+  if(!cv.v){
+    const r=$('canvas').getBoundingClientRect(), ns=d.nodes.length?d.nodes:[{x:0,y:0,width:0,height:0}];
+    const x0=Math.min(...ns.map(n=>n.x)),y0=Math.min(...ns.map(n=>n.y));
+    const W=Math.max(...ns.map(n=>n.x+n.width))-x0,H=Math.max(...ns.map(n=>n.y+n.height))-y0;
+    const k=Math.min(1,(r.width-40)/(W||1),(r.height-100)/(H||1));
+    cv.v={k,x:(r.width-W*k)/2-x0*k,y:(r.height-H*k)/2-y0*k}; views.set(cur.id,cv.v);
+  }
+  w.append(document.createElementNS('http://www.w3.org/2000/svg','svg'));
+  [...d.nodes].sort((a,b)=>(b.type==='group')-(a.type==='group')).forEach(n=>{
+    const el=document.createElement('div'); el.className='node '+(n.type==='group'?'group':''); el.dataset.id=n.id;
+    if(n.color)el.style.setProperty('--c',COLORS[n.color]||n.color);
+    place(el,n); el.innerHTML=content(n); w.append(el);
+  });
+  drawEdges(); apply();
+}
+function select(id){cv.sel=id;$('world').querySelectorAll('.node').forEach(el=>el.classList.toggle('sel',el.dataset.id===id))}
+function zoom(f,px,py){const v=cv.v,k=Math.min(3,Math.max(.05,v.k*f));v.x=px-(px-v.x)*k/v.k;v.y=py-(py-v.y)*k/v.k;v.k=k;apply()}
+function addCard(px,py){
+  if(!cv.d)return; const v=cv.v;
+  cv.d.nodes.push({id:newId(),type:'text',text:'Nuova carta',x:Math.round((px-v.x)/v.k),y:Math.round((py-v.y)/v.k),width:250,height:100});
+  save_map(); drawCanvas();
+}
+const centre=()=>{const r=$('canvas').getBoundingClientRect();return [r.width/2,r.height/2]};
+const off=e=>{const r=$('canvas').getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]};
+$('canvas').onpointerdown=e=>{
+  if(!cv.d||e.target.closest('#tools,a,audio,video,textarea,input,summary'))return;
+  const el=e.target.closest('.node'), n=el&&cv.d.nodes.find(x=>x.id===el.dataset.id), v=cv.v;
+  if(n&&cv.link&&cv.sel&&cv.sel!==n.id){cv.d.edges.push({id:newId(),fromNode:cv.sel,toNode:n.id});cv.link=false;$('link').textContent='Collega';save_map();drawEdges();return}
+  select(n?n.id:null);
+  const moving=!n?[]:n.type!=='group'?[n]:cv.d.nodes.filter(x=>x===n||(x.x>=n.x&&x.y>=n.y&&x.x+x.width<=n.x+n.width&&x.y+x.height<=n.y+n.height));
+  const from=moving.map(x=>[x,x.x,x.y]), x0=v.x, y0=v.y; let moved=false;
+  const move=m=>{
+    const dx=m.clientX-e.clientX, dy=m.clientY-e.clientY; if(Math.abs(dx)+Math.abs(dy)>3)moved=true;
+    if(!moved)return;
+    if(!n){v.x=x0+dx;v.y=y0+dy;apply();return}
+    from.forEach(([x,a,b])=>{x.x=Math.round(a+dx/v.k);x.y=Math.round(b+dy/v.k);place($('world').querySelector(`[data-id="${CSS.escape(x.id)}"]`),x)});
+    drawEdges();
+  };
+  const up=()=>{removeEventListener('pointermove',move);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);if(moved&&n)save_map()};
+  addEventListener('pointermove',move);addEventListener('pointerup',up);addEventListener('pointercancel',up);
+};
+$('canvas').ondblclick=e=>{
+  if(!cv.d||e.target.closest('#tools,a,audio,video,textarea'))return;
+  const el=e.target.closest('.node'); if(!el){addCard(...off(e));return}
+  const n=cv.d.nodes.find(x=>x.id===el.dataset.id); if(n.type!=='text'&&n.type!=='group')return;
+  const key=n.type==='group'?'label':'text', ta=document.createElement('textarea'), note=cur;
+  ta.value=n[key]||''; el.replaceChildren(ta); ta.focus();
+  ta.onblur=()=>{ta.onblur=null;if(cur!==note)return;n[key]=ta.value;save_map();drawCanvas()};
+};
+$('canvas').onwheel=e=>{if(!cv.v||e.target.closest('.node.sel'))return;e.preventDefault();zoom(e.deltaY<0?1.1:1/1.1,...off(e))};
+$('zi').onclick=()=>zoom(1.25,...centre()); $('zo').onclick=()=>zoom(.8,...centre());
+$('card').onclick=()=>addCard(...centre());
+$('link').onclick=()=>{if(!cv.sel){alert('Tocca prima la carta di partenza.');return}cv.link=true;$('link').textContent='Tocca l’arrivo'};
+$('rm').onclick=()=>{
+  if(!cv.sel||!confirm('Rimuovere la carta selezionata?'))return;
+  cv.d.nodes=cv.d.nodes.filter(n=>n.id!==cv.sel); cv.d.edges=cv.d.edges.filter(x=>x.fromNode!==cv.sel&&x.toNode!==cv.sel);
+  save_map(); drawCanvas();
+};
+$('addmap').onclick=()=>{
+  const n={id:newId(),canvas:true,title:canvasName('Mappa'),dir:cur.dir||'',body:'{"nodes":[],"edges":[]}',t:Date.now()};
+  notes.set(n.id,n); save(n); show(n);
+};
+$('move').onclick=()=>{
+  const v=prompt('Cartella di destinazione (es. Studio/Appunti). Vuoto = cartella principale.',(cur.dir||'').slice(0,-1));
+  if(v===null)return;
+  const d=v.split('/').map(x=>x.replace(/[\\:*?"<>|]/g,'').trim()).filter(x=>x&&!x.startsWith('.')).join('/');
+  cur.dir=d?d+'/':''; save(cur); show(cur);
+};
+
+// Sincronizzazione con Google Drive
+const CLIENT_ID='303247565891-k61c5ulijffb84ma19gthenh0dbb4eq8.apps.googleusercontent.com';
+const API='https://www.googleapis.com/drive/v3/files', JSONH={'Content-Type':'application/json; charset=UTF-8'};
+const local={get(k,d){try{return JSON.parse(localStorage.getItem('q-'+k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem('q-'+k,JSON.stringify(v))}catch(e){}}};
+let token=null, tokenClient, folder, busy=false, again=false, syncTimer;
+try{const t=JSON.parse(sessionStorage.getItem('q-token'));if(t&&t.exp>Date.now())token=t.v}catch(e){}
+const status=t=>$('status').textContent=t;
+const ui=()=>$('login').textContent=token?'Sincronizza ora':'Accedi con Google';
+function schedule(){clearTimeout(syncTimer);if(token)syncTimer=setTimeout(sync,4000)}
+$('login').onclick=()=>{
+  if(token)return sync();
+  if(!window.google?.accounts)return alert('Accesso Google non caricato: controlla la connessione e ricarica.');
+  tokenClient||=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:'https://www.googleapis.com/auth/drive.file',callback:r=>{
+    if(!r.access_token)return;
+    token=r.access_token; try{sessionStorage.setItem('q-token',JSON.stringify({v:token,exp:Date.now()+(r.expires_in-60)*1000}))}catch(e){}
+    ui(); sync();
+  }});
+  tokenClient.requestAccessToken();
+};
+async function api(url,opt={},tries=0){
+  const r=await fetch(url,{...opt,headers:{Authorization:'Bearer '+token,...opt.headers}});
+  if(r.status===401){token=null;sessionStorage.removeItem('q-token');ui();throw new Error('accesso scaduto, accedi di nuovo')}
+  if([403,429,500,502,503].includes(r.status)&&tries<4){await new Promise(ok=>setTimeout(ok,1000*2**tries));return api(url,opt,tries+1)}
+  if(!r.ok)throw new Error('Drive ha risposto '+r.status);
+  return r;
+}
+async function upload(id,name,data){
+  const r=await api('https://www.googleapis.com/upload/drive/v3/files'+(id?'/'+id:'')+'?uploadType=resumable&fields=id,name,md5Checksum,modifiedTime',
+    {method:id?'PATCH':'POST',headers:JSONH,body:JSON.stringify(id?{name}:{name,parents:[folder]})});
+  return (await api(r.headers.get('Location'),{method:'PUT',body:data})).json();
+}
+const download=id=>api(`${API}/${id}?alt=media`);
+const sha=async t=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+const pathOf=n=>(n.dir||'')+n.title+(n.canvas?'':'.md');
+function fill(n,r,body){
+  const parts=r.name.split('/'), base=parts.pop(), canvas=/\.canvas$/i.test(base);
+  Object.assign(n,{canvas,title:canvas?base:base.replace(/\.md$/i,''),dir:parts.length?parts.join('/')+'/':'',body,t:Date.parse(r.modifiedTime)||Date.now()});
+}
+async function link(n,r,body){
+  Object.assign(n,{gid:r.id,md5:r.md5Checksum,gpath:r.name,h:await sha(r.name+'\n'+body)});
+  delete n.demo; write('notes',x=>x.put(n));
+}
+function conflict(n){
+  const t=n.title.replace(/\.canvas$/,'')+' (conflitto '+new Date().toISOString().slice(0,19).replace(/[T:]/g,'-')+')';
+  const c={id:newId(),canvas:n.canvas,title:n.canvas?canvasName(t):unique(t),dir:n.dir||'',body:n.body,t:Date.now()};
+  notes.set(c.id,c); write('notes',x=>x.put(c)); again=true;
+}
+const drop=n=>{notes.delete(n.id);write('notes',x=>x.delete(n.id))};
+async function sync(){
+  if(!token)return;
+  if(busy){again=true;return}
+  busy=true; let changed=false; status('Sincronizzo…');
+  try{
+    const q=encodeURIComponent("name='Quaderno' and mimeType='application/vnd.google-apps.folder' and trashed=false");
+    folder=(await (await api(`${API}?q=${q}&orderBy=createdTime`)).json()).files[0]?.id
+      ||(await (await api(API,{method:'POST',headers:JSONH,body:JSON.stringify({name:'Quaderno',mimeType:'application/vnd.google-apps.folder'})})).json()).id;
+    if(local.get('folder')!==folder){
+      for(const n of notes.values()){delete n.gid;write('notes',x=>x.put(n))}
+      for(const f of files.values()){delete f.gid;write('files',x=>x.put(f))}
+      local.set('dead',[]); local.set('folder',folder);
+    }
+    const remote=new Map(); let page='';
+    do{
+      const j=await (await api(`${API}?q=${encodeURIComponent(`'${folder}' in parents and trashed=false`)}&pageSize=1000&fields=nextPageToken,files(id,name,md5Checksum,modifiedTime)&pageToken=${page}`)).json();
+      j.files.forEach(f=>remote.set(f.id,f)); page=j.nextPageToken||'';
+    }while(page);
+    // note eliminate qui
+    for(const d of local.get('dead',[])){
+      if(remote.get(d.id)?.md5Checksum===d.md5){await api(`${API}/${d.id}`,{method:'PATCH',headers:JSONH,body:'{"trashed":true}'});remote.delete(d.id)}
+      local.set('dead',local.get('dead',[]).filter(x=>x.id!==d.id));
+    }
+    // note già collegate
+    for(const n of [...notes.values()]){
+      if(!n.gid)continue;
+      const r=remote.get(n.gid); remote.delete(n.gid);
+      const mine=n.body, dirty=await sha(pathOf(n)+'\n'+mine)!==n.h;
+      if(!r){
+        const info=await api(`${API}/${n.gid}?fields=trashed`).then(x=>x.json()).catch(()=>null);
+        if(info?.trashed&&!dirty){drop(n);changed=true}else delete n.gid;
+      }else if(r.md5Checksum!==n.md5||r.name!==n.gpath){
+        const theirs=await (await download(r.id)).text();
+        if(n.body!==mine){again=true;continue}
+        if(dirty&&theirs!==mine)conflict(n);
+        fill(n,r,theirs); await link(n,r,theirs); changed=true;
+      }else if(dirty)await link(n,await upload(n.gid,pathOf(n),mine),mine);
+    }
+    // note nuove
+    const byName=new Map([...remote.values()].map(r=>[r.name,r]));
+    let done=0;
+    for(const n of [...notes.values()]){
+      if(n.gid||n.demo)continue;
+      status('Carico le note: '+(++done));
+      const r=byName.get(pathOf(n));
+      if(r){
+        byName.delete(r.name); remote.delete(r.id);
+        const theirs=await (await download(r.id)).text();
+        if(theirs!==n.body){conflict(n);fill(n,r,theirs);changed=true}
+        await link(n,r,theirs);
+      }else{const body=n.body;await link(n,await upload(null,pathOf(n),body),body)}
+    }
+    // allegati
+    done=0;
+    for(const f of files.values()){
+      const name=(f.dir||'')+f.name;
+      let r=remote.get(f.gid)||byName.get(name);
+      if(!r){status('Carico gli allegati: '+(++done));r=await upload(null,name,f.blob)}
+      if(f.gid!==r.id){f.gid=r.id;write('files',x=>x.put(f))}
+      remote.delete(r.id); byName.delete(name);
+    }
+    // cose presenti solo su Drive
+    done=0;
+    for(const r of remote.values()){
+      const parts=r.name.split('/'), base=parts.pop();
+      if(/\.(md|canvas)$/i.test(base)){
+        const body=await (await download(r.id)).text(), n={id:newId()};
+        fill(n,r,body); notes.set(n.id,n); await link(n,r,body);
+      }else if(!files.has(base)){
+        const blob=await (await download(r.id)).blob(), type=MIME[base.split('.').pop().toLowerCase()]||blob.type;
+        const rec={name:base,dir:parts.length?parts.join('/')+'/':'',blob:new Blob([blob],{type}),gid:r.id};
+        files.set(base,rec); write('files',x=>x.put(rec));
+      }else continue;
+      changed=true; status('Scarico: '+(++done));
+    }
+    if(notes.size>1)for(const n of [...notes.values()])if(n.demo){drop(n);changed=true}
+    status('Sincronizzato alle '+new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'}));
+  }catch(e){status('Non sincronizzato: '+e.message)}
+  busy=false;
+  if(changed){
+    if(!notes.has(cur.id))notes.size?show([...notes.values()][0]):create('Senza titolo');
+    else{
+      if($('editor').value!==cur.body)$('editor').value=cur.body;
+      if(document.activeElement!==$('title'))$('title').value=cur.title;
+      if(!$('canvas').contains(document.activeElement))render();
+      renderList();
+    }
+  }
+  if(again){again=false;schedule()}
+}
+setInterval(()=>{if(!document.hidden)sync()},60000);
+addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+
+// Importazione da Obsidian
+const MIME={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',svg:'image/svg+xml',bmp:'image/bmp',
+  mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg',flac:'audio/flac',webm:'audio/webm',mp4:'video/mp4',mov:'video/quicktime',pdf:'application/pdf'};
+async function importItems(items){
+  let added=0, att=0, skip=0, fail=0;
+  for(const it of items){
+    const parts=it.path.split('/'); if(parts.some(x=>x.startsWith('.')))continue;
+    const base=parts.pop(), dir=parts.length?parts.join('/')+'/':'';
+    try{
+      const blob=await it.get();
+      if(/\.(md|canvas)$/i.test(base)){const canvas=/\.canvas$/i.test(base);
+        const body=(await blob.text()).replace(/\r\n/g,'\n'), src=dir+base;
+        if([...notes.values()].some(n=>n.src===src&&n.body===body)){skip++;continue}
+        const n={id:Date.now()+'-'+Math.random(),canvas,title:canvas?canvasName(base.slice(0,-7)):unique(base.slice(0,-3)),dir,src,body,t:it.time||Date.now()};
+        notes.set(n.id,n); save(n); added++;
+      }else{
+        const name=base.replace(/[\[\]\\|#^]/g,'');
+        if(files.has(name)){skip++;continue}
+        const type=MIME[name.split('.').pop().toLowerCase()]||blob.type;
+        const rec={name,dir,blob:new Blob([blob],{type})}; files.set(name,rec); write('files',x=>x.put(rec)); att++;
+      }
+    }catch(e){fail++}
+  }
+  navigator.storage?.persist?.();
+  render(); renderList();
+  alert(`Importate ${added} note e ${att} allegati. Saltati (già presenti o con lo stesso nome): ${skip}. Errori: ${fail}.`);
+}
+const loose=f=>({path:f.name,time:f.lastModified,get:()=>f});
+$('impdir').onclick=()=>$('dirpick').click();
+$('impfile').onclick=()=>$('filepick').click();
+$('dirpick').onchange=async e=>{
+  await importItems([...e.target.files].map(f=>({...loose(f),path:f.webkitRelativePath.split('/').slice(1).join('/')})));
+  e.target.value='';
+};
+$('filepick').onchange=async e=>{
+  const items=[];
+  for(const f of e.target.files){
+    if(!/\.zip$/i.test(f.name)){items.push(loose(f));continue}
+    if(!window.JSZip){alert('Per leggere lo zip serve la connessione a internet.');continue}
+    try{
+      const z=await JSZip.loadAsync(f), list=Object.values(z.files).filter(x=>!x.dir&&!x.name.startsWith('__MACOSX'));
+      const root=list[0]?.name.split('/')[0]+'/', cutLen=list.every(x=>x.name.startsWith(root))?root.length:0;
+      list.forEach(x=>items.push({path:x.name.slice(cutLen),time:x.date.getTime(),get:()=>x.async('blob')}));
+    }catch(err){alert('Zip non leggibile: '+f.name)}
+  }
+  await importItems(items); e.target.value='';
+};
+
+(async()=>{
+  try{
+    db=await openDB();
+    (await all('notes')).forEach(n=>notes.set(n.id,n));
+    (await all('files')).forEach(f=>files.set(f.name,f));
+    for(const f of [...files.values()]){
+      if(!/\.canvas$/i.test(f.name))continue;
+      const n={id:newId(),canvas:true,title:canvasName(f.name.slice(0,-7)),dir:f.dir||'',src:(f.dir||'')+f.name,body:(await f.blob.text()).replace(/\r\n/g,'\n'),t:0};
+      notes.set(n.id,n); save(n); files.delete(f.name); write('files',x=>x.delete(f.name));
+    }
+  }catch(e){db=null;$('warn').textContent='Questo browser non permette di salvare: le note si perdono chiudendo la pagina.'}
+  if(notes.size)show([...notes.values()].sort((a,b)=>b.t-a.t)[0]);
+  else{create('Benvenuto');insert(cur,'# Benvenuto\nScrivi in **Markdown**, collega una [[Seconda nota]] e usa #tag.\n\n- [ ] Allega una foto\n- [ ] Registra un audio\n');cur.demo=true;write('notes',x=>x.put(cur))}
+  ui(); sync();
+})();
+</script>
+</body>
+</html>
