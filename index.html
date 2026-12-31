@@ -78,6 +78,7 @@ summary{cursor:pointer;padding:4px}
 .node>:last-child{margin-bottom:0}
 .node img{align-self:flex-start;height:auto}
 </style>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
 <aside>
@@ -85,6 +86,8 @@ summary{cursor:pointer;padding:4px}
   <input id="search" placeholder="Cerca nelle note" aria-label="Cerca nelle note">
   <nav id="list"></nav>
   <div id="warn"></div>
+  <button id="login">Accedi con Google</button>
+  <small id="status" role="status"></small>
   <button id="impdir">Importa cartella del vault</button>
   <button id="impfile">Importa zip o file</button>
   <input id="dirpick" type="file" webkitdirectory multiple hidden>
@@ -132,7 +135,7 @@ function write(store,fn){
   const t=db.transaction(store,'readwrite'); fn(t.objectStore(store));
   t.onabort=()=>$('warn').textContent='Salvataggio fallito: esporta subito le note.';
 }
-const save=n=>write('notes',s=>s.put(n));
+const save=n=>{write('notes',s=>s.put(n));schedule()};
 
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const unesc=s=>s.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&amp;/g,'&');
@@ -293,7 +296,7 @@ $('rec').onclick=async()=>{
 };
 
 $('add').onclick=()=>create('Senza titolo');
-$('editor').oninput=()=>{cur.body=$('editor').value;cur.t=Date.now();save(cur);clearTimeout(timer);if(mode)timer=setTimeout(paint,300)};
+$('editor').oninput=()=>{cur.body=$('editor').value;delete cur.demo;cur.t=Date.now();save(cur);clearTimeout(timer);if(mode)timer=setTimeout(paint,300)};
 $('editor').onkeydown=e=>{
   const t=$('editor'),i=t.selectionStart;
   const put=(x,from=i)=>{e.preventDefault();t.setRangeText(x,from,t.selectionEnd,'end');t.oninput()};
@@ -325,6 +328,7 @@ $('menu').onclick=()=>document.body.classList.toggle('open');
 $('del').onclick=()=>{
   if($('del').textContent==='Elimina'){$('del').textContent='Confermi?';return}
   notes.delete(cur.id); write('notes',s=>s.delete(cur.id));
+  if(cur.gid){local.set('dead',[...local.get('dead',[]),{id:cur.gid,md5:cur.md5}]);schedule()}
   notes.size?show([...notes.values()][0]):create('Senza titolo');
 };
 addEventListener('dragover',e=>e.preventDefault());
@@ -462,6 +466,147 @@ $('move').onclick=()=>{
   cur.dir=d?d+'/':''; save(cur); show(cur);
 };
 
+// Sincronizzazione con Google Drive
+const CLIENT_ID='303247565891-k61c5ulijffb84ma19gthenh0dbb4eq8.apps.googleusercontent.com';
+const API='https://www.googleapis.com/drive/v3/files', JSONH={'Content-Type':'application/json; charset=UTF-8'};
+const local={get(k,d){try{return JSON.parse(localStorage.getItem('q-'+k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem('q-'+k,JSON.stringify(v))}catch(e){}}};
+let token=null, tokenClient, folder, busy=false, again=false, syncTimer;
+try{const t=JSON.parse(sessionStorage.getItem('q-token'));if(t&&t.exp>Date.now())token=t.v}catch(e){}
+const status=t=>$('status').textContent=t;
+const ui=()=>$('login').textContent=token?'Sincronizza ora':'Accedi con Google';
+function schedule(){clearTimeout(syncTimer);if(token)syncTimer=setTimeout(sync,4000)}
+$('login').onclick=()=>{
+  if(token)return sync();
+  if(!window.google?.accounts)return alert('Accesso Google non caricato: controlla la connessione e ricarica.');
+  tokenClient||=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:'https://www.googleapis.com/auth/drive.file',callback:r=>{
+    if(!r.access_token)return;
+    token=r.access_token; try{sessionStorage.setItem('q-token',JSON.stringify({v:token,exp:Date.now()+(r.expires_in-60)*1000}))}catch(e){}
+    ui(); sync();
+  }});
+  tokenClient.requestAccessToken();
+};
+async function api(url,opt={},tries=0){
+  const r=await fetch(url,{...opt,headers:{Authorization:'Bearer '+token,...opt.headers}});
+  if(r.status===401){token=null;sessionStorage.removeItem('q-token');ui();throw new Error('accesso scaduto, accedi di nuovo')}
+  if([403,429,500,502,503].includes(r.status)&&tries<4){await new Promise(ok=>setTimeout(ok,1000*2**tries));return api(url,opt,tries+1)}
+  if(!r.ok)throw new Error('Drive ha risposto '+r.status);
+  return r;
+}
+async function upload(id,name,data){
+  const r=await api('https://www.googleapis.com/upload/drive/v3/files'+(id?'/'+id:'')+'?uploadType=resumable&fields=id,name,md5Checksum,modifiedTime',
+    {method:id?'PATCH':'POST',headers:JSONH,body:JSON.stringify(id?{name}:{name,parents:[folder]})});
+  return (await api(r.headers.get('Location'),{method:'PUT',body:data})).json();
+}
+const download=id=>api(`${API}/${id}?alt=media`);
+const sha=async t=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+const pathOf=n=>(n.dir||'')+n.title+(n.canvas?'':'.md');
+function fill(n,r,body){
+  const parts=r.name.split('/'), base=parts.pop(), canvas=/\.canvas$/i.test(base);
+  Object.assign(n,{canvas,title:canvas?base:base.replace(/\.md$/i,''),dir:parts.length?parts.join('/')+'/':'',body,t:Date.parse(r.modifiedTime)||Date.now()});
+}
+async function link(n,r,body){
+  Object.assign(n,{gid:r.id,md5:r.md5Checksum,gpath:r.name,h:await sha(r.name+'\n'+body)});
+  delete n.demo; write('notes',x=>x.put(n));
+}
+function conflict(n){
+  const t=n.title.replace(/\.canvas$/,'')+' (conflitto '+new Date().toISOString().slice(0,19).replace(/[T:]/g,'-')+')';
+  const c={id:newId(),canvas:n.canvas,title:n.canvas?canvasName(t):unique(t),dir:n.dir||'',body:n.body,t:Date.now()};
+  notes.set(c.id,c); write('notes',x=>x.put(c)); again=true;
+}
+const drop=n=>{notes.delete(n.id);write('notes',x=>x.delete(n.id))};
+async function sync(){
+  if(!token)return;
+  if(busy){again=true;return}
+  busy=true; let changed=false; status('Sincronizzo…');
+  try{
+    const q=encodeURIComponent("name='Quaderno' and mimeType='application/vnd.google-apps.folder' and trashed=false");
+    folder=(await (await api(`${API}?q=${q}&orderBy=createdTime`)).json()).files[0]?.id
+      ||(await (await api(API,{method:'POST',headers:JSONH,body:JSON.stringify({name:'Quaderno',mimeType:'application/vnd.google-apps.folder'})})).json()).id;
+    if(local.get('folder')!==folder){
+      for(const n of notes.values()){delete n.gid;write('notes',x=>x.put(n))}
+      for(const f of files.values()){delete f.gid;write('files',x=>x.put(f))}
+      local.set('dead',[]); local.set('folder',folder);
+    }
+    const remote=new Map(); let page='';
+    do{
+      const j=await (await api(`${API}?q=${encodeURIComponent(`'${folder}' in parents and trashed=false`)}&pageSize=1000&fields=nextPageToken,files(id,name,md5Checksum,modifiedTime)&pageToken=${page}`)).json();
+      j.files.forEach(f=>remote.set(f.id,f)); page=j.nextPageToken||'';
+    }while(page);
+    // note eliminate qui
+    for(const d of local.get('dead',[])){
+      if(remote.get(d.id)?.md5Checksum===d.md5){await api(`${API}/${d.id}`,{method:'PATCH',headers:JSONH,body:'{"trashed":true}'});remote.delete(d.id)}
+      local.set('dead',local.get('dead',[]).filter(x=>x.id!==d.id));
+    }
+    // note già collegate
+    for(const n of [...notes.values()]){
+      if(!n.gid)continue;
+      const r=remote.get(n.gid); remote.delete(n.gid);
+      const mine=n.body, dirty=await sha(pathOf(n)+'\n'+mine)!==n.h;
+      if(!r){
+        const info=await api(`${API}/${n.gid}?fields=trashed`).then(x=>x.json()).catch(()=>null);
+        if(info?.trashed&&!dirty){drop(n);changed=true}else delete n.gid;
+      }else if(r.md5Checksum!==n.md5||r.name!==n.gpath){
+        const theirs=await (await download(r.id)).text();
+        if(n.body!==mine){again=true;continue}
+        if(dirty&&theirs!==mine)conflict(n);
+        fill(n,r,theirs); await link(n,r,theirs); changed=true;
+      }else if(dirty)await link(n,await upload(n.gid,pathOf(n),mine),mine);
+    }
+    // note nuove
+    const byName=new Map([...remote.values()].map(r=>[r.name,r]));
+    let done=0;
+    for(const n of [...notes.values()]){
+      if(n.gid||n.demo)continue;
+      status('Carico le note: '+(++done));
+      const r=byName.get(pathOf(n));
+      if(r){
+        byName.delete(r.name); remote.delete(r.id);
+        const theirs=await (await download(r.id)).text();
+        if(theirs!==n.body){conflict(n);fill(n,r,theirs);changed=true}
+        await link(n,r,theirs);
+      }else{const body=n.body;await link(n,await upload(null,pathOf(n),body),body)}
+    }
+    // allegati
+    done=0;
+    for(const f of files.values()){
+      const name=(f.dir||'')+f.name;
+      let r=remote.get(f.gid)||byName.get(name);
+      if(!r){status('Carico gli allegati: '+(++done));r=await upload(null,name,f.blob)}
+      if(f.gid!==r.id){f.gid=r.id;write('files',x=>x.put(f))}
+      remote.delete(r.id); byName.delete(name);
+    }
+    // cose presenti solo su Drive
+    done=0;
+    for(const r of remote.values()){
+      const parts=r.name.split('/'), base=parts.pop();
+      if(/\.(md|canvas)$/i.test(base)){
+        const body=await (await download(r.id)).text(), n={id:newId()};
+        fill(n,r,body); notes.set(n.id,n); await link(n,r,body);
+      }else if(!files.has(base)){
+        const blob=await (await download(r.id)).blob(), type=MIME[base.split('.').pop().toLowerCase()]||blob.type;
+        const rec={name:base,dir:parts.length?parts.join('/')+'/':'',blob:new Blob([blob],{type}),gid:r.id};
+        files.set(base,rec); write('files',x=>x.put(rec));
+      }else continue;
+      changed=true; status('Scarico: '+(++done));
+    }
+    if(notes.size>1)for(const n of [...notes.values()])if(n.demo){drop(n);changed=true}
+    status('Sincronizzato alle '+new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'}));
+  }catch(e){status('Non sincronizzato: '+e.message)}
+  busy=false;
+  if(changed){
+    if(!notes.has(cur.id))notes.size?show([...notes.values()][0]):create('Senza titolo');
+    else{
+      if($('editor').value!==cur.body)$('editor').value=cur.body;
+      if(document.activeElement!==$('title'))$('title').value=cur.title;
+      if(!$('canvas').contains(document.activeElement))render();
+      renderList();
+    }
+  }
+  if(again){again=false;schedule()}
+}
+setInterval(()=>{if(!document.hidden)sync()},60000);
+addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+
 // Importazione da Obsidian
 const MIME={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',svg:'image/svg+xml',bmp:'image/bmp',
   mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg',flac:'audio/flac',webm:'audio/webm',mp4:'video/mp4',mov:'video/quicktime',pdf:'application/pdf'};
@@ -522,7 +667,8 @@ $('filepick').onchange=async e=>{
     }
   }catch(e){db=null;$('warn').textContent='Questo browser non permette di salvare: le note si perdono chiudendo la pagina.'}
   if(notes.size)show([...notes.values()].sort((a,b)=>b.t-a.t)[0]);
-  else{create('Benvenuto');insert(cur,'# Benvenuto\nScrivi in **Markdown**, collega una [[Seconda nota]] e usa #tag.\n\n- [ ] Allega una foto\n- [ ] Registra un audio\n')}
+  else{create('Benvenuto');insert(cur,'# Benvenuto\nScrivi in **Markdown**, collega una [[Seconda nota]] e usa #tag.\n\n- [ ] Allega una foto\n- [ ] Registra un audio\n');cur.demo=true;write('notes',x=>x.put(cur))}
+  ui(); sync();
 })();
 </script>
 </body>
