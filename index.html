@@ -231,6 +231,20 @@ tr:nth-child(even) td{background:color-mix(in srgb,var(--ink) 4%,transparent)}
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="theme-color" content="#16131f">
+<style>
+.h{position:absolute;width:calc(34px*var(--z,1));height:calc(34px*var(--z,1));transform:translate(-50%,-50%);touch-action:none;z-index:3;cursor:pointer}
+.h::after{content:"";position:absolute;inset:32%;border-radius:50%;background:var(--acc)}
+.h.r::after{border-radius:20%;background:var(--bg);border:calc(2px*var(--z)) solid var(--acc)}
+#selbar{position:absolute;top:8px;left:8px;right:8px;z-index:4;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;pointer-events:none}
+#selbar button{pointer-events:auto;background:var(--side);border:1px solid var(--line);min-height:40px}
+#selbar span{display:flex;gap:6px;width:100%;justify-content:center}
+#selbar .dot{width:32px;height:32px;min-height:32px;padding:0;border-radius:50%}
+#sheet{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--bg)}
+#sheet textarea{flex:1;font:17px/1.5 system-ui;background:var(--side);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;resize:none}
+#kbar{display:none}
+@media(max-width:700px){#kbar{display:flex;gap:4px;overflow-x:auto;padding:6px;flex-shrink:0;border-top:1px solid var(--line)}#kbar button{flex:0 0 auto;min-width:46px;min-height:42px;border:1px solid var(--line)}}
+#sheet[hidden],#kbar[hidden],#selbar[hidden]{display:none}
+</style>
 </head>
 <body>
 <aside>
@@ -268,6 +282,7 @@ tr:nth-child(even) td{background:color-mix(in srgb,var(--ink) 4%,transparent)}
     <div id="world"></div>
     <div id="tools" class="row"><button id="card">Nuova carta</button><button id="link">Collega</button><button id="rm">Rimuovi carta</button><button id="zo">−</button><button id="zi">+</button></div>
   </div>
+  <div id="kbar" hidden></div>
   <div id="back"></div>
 </main>
 <button id="relogin" hidden style="position:fixed;left:12px;bottom:12px;z-index:1;background:var(--acc);border-color:var(--acc);color:var(--bg)">Riconnetti a Google</button>
@@ -895,6 +910,117 @@ async function check(){
 button.onclick=()=>location.reload();
 addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
 check();
+</script>
+<div id="sheet" hidden><button id="done">Fatto</button><textarea aria-label="Testo della carta"></textarea></div>
+<script>
+// Controlli touch
+const W=$('world'), C=$('canvas'), ed=$('editor');
+const bar=document.createElement('div'); bar.id='selbar'; bar.hidden=true; C.append(bar);
+bar.onpointerdown=bar.ondblclick=e=>e.stopPropagation();
+const node=()=>cv.d&&cv.d.nodes.find(n=>n.id===cv.sel);
+const redraw=id=>{save_map();drawCanvas();if(id)select(id)};
+function sheet(id){
+  const n=cv.d.nodes.find(x=>x.id===id); if(!n||(n.type!=='text'&&n.type!=='group'))return;
+  const key=n.type==='group'?'label':'text', note=cur, box=$('sheet'), ta=box.querySelector('textarea');
+  ta.value=n[key]||''; box.hidden=false; ta.focus();
+  $('done').onclick=()=>{
+    box.hidden=true; const x=cur===note&&cv.d.nodes.find(y=>y.id===id);
+    if(x){x[key]=ta.value;redraw(id)}
+  };
+}
+function selbar(){
+  const n=node(); bar.hidden=!n; if(!n)return;
+  bar.innerHTML=(n.type==='text'||n.type==='group'?'<button data-a="edit">Modifica</button>':'')
+    +'<button data-a="cut">Scollega</button><button data-a="del">Elimina</button><span>'
+    +['',1,2,3,4,5,6].map(c=>`<button class="dot" data-c="${c}" aria-label="Colore ${c||'predefinito'}" style="background:${COLORS[c]||'var(--line)'}"></button>`).join('')+'</span>';
+}
+bar.onclick=e=>{
+  const b=e.target.closest('button'), n=node(); if(!b||!n)return;
+  if(b.dataset.c!==undefined){if(b.dataset.c)n.color=b.dataset.c;else delete n.color;redraw(n.id);return}
+  if(b.dataset.a==='edit')sheet(n.id);
+  if(b.dataset.a==='cut'){cv.d.edges=cv.d.edges.filter(x=>x.fromNode!==n.id&&x.toNode!==n.id);redraw(n.id)}
+  if(b.dataset.a==='del')$('rm').click();
+};
+const SIDES={top:[.5,0],right:[1,.5],bottom:[.5,1],left:[0,.5]};
+function handles(){
+  W.querySelectorAll('.h').forEach(h=>h.remove());
+  const n=node(); if(!n)return;
+  const add=(cls,x,y,data,ox=0,oy=0)=>{
+    const h=document.createElement('div'); h.className='h '+cls; Object.assign(h.dataset,data);
+    h.style.left=`calc(${x}px + ${ox}px * var(--z))`; h.style.top=`calc(${y}px + ${oy}px * var(--z))`; W.append(h);
+  };
+  for(const sx of [0,1])for(const sy of [0,1])add('r',n.x+n.width*sx,n.y+n.height*sy,{sx,sy});
+  for(const [s,[a,b]] of Object.entries(SIDES))add('c',n.x+n.width*a,n.y+n.height*b,{side:s},(a-.5)*56,(b-.5)*56);
+}
+const edges0=drawEdges, select0=select, apply0=apply, draw0=drawCanvas, render0=render;
+drawEdges=()=>{edges0();handles()};
+select=id=>{select0(id);handles();selbar()};
+apply=()=>{apply0();W.style.setProperty('--z',1/cv.v.k)};
+drawCanvas=()=>{draw0();selbar()};
+const toWorld=e=>{const [x,y]=off(e);return [(x-cv.v.x)/cv.v.k,(y-cv.v.y)/cv.v.k]};
+W.addEventListener('pointerdown',e=>{
+  const h=e.target.closest('.h'), n=node(); if(!h||!n)return;
+  e.stopPropagation(); e.preventDefault();
+  const {sx,sy,side}=h.dataset, a={...n}, start=toWorld(e);
+  const snap=v=>Math.round(v/10)*10;
+  let line;
+  const move=m=>{
+    const [x,y]=toWorld(m), dx=x-start[0], dy=y-start[1];
+    if(side){
+      line||=W.querySelector('svg').appendChild(document.createElementNS('http://www.w3.org/2000/svg','path'));
+      line.setAttribute('d',`M${start[0]} ${start[1]}L${x} ${y}`); line.setAttribute('style','stroke:var(--acc);stroke-width:3;fill:none');
+      return;
+    }
+    n.width=Math.max(80,snap(a.width+(sx==='1'?dx:-dx))); n.height=Math.max(40,snap(a.height+(sy==='1'?dy:-dy)));
+    if(sx==='0')n.x=a.x+a.width-n.width;
+    if(sy==='0')n.y=a.y+a.height-n.height;
+    place(W.querySelector(`[data-id="${CSS.escape(n.id)}"]`),n); drawEdges();
+  };
+  const up=u=>{
+    removeEventListener('pointermove',move); removeEventListener('pointerup',up); removeEventListener('pointercancel',up);
+    if(!side){save_map();return}
+    if(!line)return;
+    line.remove(); if(u.type==='pointercancel')return;
+    const [x,y]=toWorld(u), inside=m=>m!==n&&x>=m.x&&x<=m.x+m.width&&y>=m.y&&y<=m.y+m.height;
+    let t=cv.d.nodes.filter(m=>m.type!=='group'&&inside(m)).pop()||cv.d.nodes.find(inside);
+    if(!t){t={id:newId(),type:'text',text:'Nuova carta',x:Math.round(x-125),y:Math.round(y),width:250,height:100};cv.d.nodes.push(t)}
+    cv.d.edges.push({id:newId(),fromNode:n.id,fromSide:side,toNode:t.id}); redraw(t.id);
+  };
+  addEventListener('pointermove',move); addEventListener('pointerup',up); addEventListener('pointercancel',up);
+});
+// pressione lunga: nuova carta. Doppio tocco: modifica
+let press, down, last={}, type='mouse';
+const stop=()=>clearTimeout(press);
+C.addEventListener('pointerdown',e=>{
+  type=e.pointerType; stop(); down=[e.clientX,e.clientY];
+  if(type!=='touch'||!e.isPrimary||e.target.closest('.node,#tools,#selbar'))return;
+  press=setTimeout(()=>{if(!cv.d||pinched)return;addCard(...off(e));const n=cv.d.nodes.at(-1);select(n.id);sheet(n.id)},550);
+});
+addEventListener('pointermove',e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>10)stop()});
+addEventListener('pointercancel',stop);
+C.addEventListener('pointerup',e=>{
+  stop(); const el=e.target.closest('.node');
+  if(type!=='touch'||!el||e.target.closest('a,audio,video')||Math.hypot(e.clientX-down[0],e.clientY-down[1])>10)return;
+  const now=Date.now(), id=el.dataset.id;
+  if(last.id===id&&now-last.t<400){last={};setTimeout(()=>sheet(id),50)}else last={id,t:now};
+});
+const dbl=C.ondblclick;
+C.ondblclick=e=>{if(!(type==='touch'&&e.target.closest('.node')))dbl(e)};
+C.oncontextmenu=e=>{if(type==='touch')e.preventDefault()};
+// barra di scrittura sopra la tastiera
+const kbar=$('kbar'), type_=t=>document.execCommand('insertText',false,t);
+const wrap=(a,b=a)=>{const s=ed.selectionStart,e=ed.selectionEnd;type_(a+ed.value.slice(s,e)+b);if(s===e)ed.selectionStart=ed.selectionEnd=s+a.length};
+const lineStart=()=>ed.value.lastIndexOf('\n',ed.selectionStart-1)+1;
+const prefix=p=>{const i=ed.selectionStart,s=lineStart();ed.setSelectionRange(s,s);type_(p);ed.setSelectionRange(i+p.length,i+p.length)};
+const ACT={'B':()=>wrap('**'),'I':()=>wrap('*'),'H':()=>prefix('# '),'•':()=>prefix('- '),'☐':()=>prefix('- [ ] '),'[[ ]]':()=>wrap('[[',']]'),'#':()=>type_('#'),
+  '→':()=>prefix('\t'),'←':()=>{const s=lineStart(),m=ed.value.slice(s).match(/^(\t| {1,4})/);if(m){ed.setSelectionRange(s,s+m[0].length);document.execCommand('delete')}},
+  '↶':()=>document.execCommand('undo'),'↷':()=>document.execCommand('redo')};
+kbar.innerHTML=Object.keys(ACT).map(k=>`<button>${k}</button>`).join('');
+kbar.onpointerdown=e=>{if(e.pointerType!=='touch')e.preventDefault()};
+kbar.onmousedown=e=>e.preventDefault();
+kbar.onclick=e=>{const b=e.target.closest('button');if(b){ed.focus();ACT[b.textContent]()}};
+render=()=>{render0();kbar.hidden=!!cur.canvas||mode===2};
+W.addEventListener('dblclick',e=>{if(e.target.closest('.h'))e.stopPropagation()});
 </script>
 </body>
 </html>
