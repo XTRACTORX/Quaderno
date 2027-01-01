@@ -522,10 +522,16 @@ const CLIENT_ID='303247565891-k61c5ulijffb84ma19gthenh0dbb4eq8.apps.googleuserco
 const API='https://www.googleapis.com/drive/v3/files', JSONH={'Content-Type':'application/json; charset=UTF-8'};
 const local={get(k,d){try{return JSON.parse(localStorage.getItem('q-'+k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem('q-'+k,JSON.stringify(v))}catch(e){}}};
 let token=null, tokenClient, folder, busy=false, again=false, syncTimer;
-try{const t=JSON.parse(localStorage.getItem('q-token'));if(t&&t.exp>Date.now())token=t.v}catch(e){}
+let retries=0;
+function restore(){try{const t=JSON.parse(localStorage.getItem('q-token'));token=t&&t.exp>Date.now()?t.v:null}catch(e){}}
+restore();
 const status=t=>$('status').textContent=t;
 const ui=()=>{$('login').textContent=token?'Sincronizza ora':'Accedi con Google';$('relogin').hidden=!!token||!local.get('folder')};
 $('relogin').onclick=()=>$('login').onclick();
+ui(); status(token?'Collegato, carico le note…':'');
+const resume=()=>{restore();ui();if(token)sync()};
+addEventListener('pageshow',e=>{if(e.persisted)resume()});
+addEventListener('online',resume);
 function schedule(){clearTimeout(syncTimer);if(token)syncTimer=setTimeout(sync,4000)}
 $('login').onclick=()=>{
   if(token)return sync();
@@ -643,8 +649,11 @@ async function sync(){
       changed=true; status('Scarico: '+(++done));
     }
     if(notes.size>1)for(const n of [...notes.values()])if(n.demo){drop(n);changed=true}
-    status('Sincronizzato alle '+new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'}));
-  }catch(e){status('Non sincronizzato: '+e.message)}
+    retries=0; status('Sincronizzato alle '+new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'}));
+  }catch(e){
+    status('Non sincronizzato: '+e.message);
+    if(token&&retries<4){retries++;setTimeout(sync,2000*retries)}
+  }
   busy=false;
   if(changed){
     if(!notes.has(cur.id))notes.size?show([...notes.values()][0]):create('Senza titolo');
@@ -658,7 +667,7 @@ async function sync(){
   if(again){again=false;schedule()}
 }
 setInterval(()=>{if(!document.hidden)sync()},60000);
-addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+addEventListener('visibilitychange',()=>{if(!document.hidden)resume()});
 
 // Zoom con due dita sulle mappe e chiusura del menu
 const fingers=new Map(); let pinched=false;
