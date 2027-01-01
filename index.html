@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Quaderno</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:wght@400;700&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
@@ -77,8 +77,30 @@ summary{cursor:pointer;padding:4px}
 .node>:first-child{margin-top:0}
 .node>:last-child{margin-bottom:0}
 .node img{align-self:flex-start;height:auto}
+#actions{display:contents}
+#io button{display:block;width:100%;margin-top:6px}
+@media(max-width:700px){
+ body{grid-template-columns:minmax(0,1fr);height:100dvh}
+ aside{inset:0 auto 0 0;width:min(85%,320px);overflow:auto}
+ body.open::after{content:"";position:fixed;inset:0;background:#0007;z-index:1}
+ button{min-height:44px}
+ #list{min-height:160px}
+ header{padding:8px}
+ #title{min-width:0;font-size:18px}
+ #actions{display:flex;gap:6px;order:9;width:100%}
+ #actions button{flex:1;padding:4px;font-size:13px}
+ #editor,#preview{padding:14px 16px;font-size:16px}
+ #impdir{display:none}
+ #back{max-height:18vh;overflow:auto}
+ #tools{right:8px;flex-wrap:nowrap;overflow-x:auto}
+ #tools button{flex:0 0 auto;font-size:13px}
+}
 </style>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#0b6e63">
 </head>
 <body>
 <aside>
@@ -88,21 +110,23 @@ summary{cursor:pointer;padding:4px}
   <div id="warn"></div>
   <button id="login">Accedi con Google</button>
   <small id="status" role="status"></small>
+  <details id="io"><summary>Importa ed esporta</summary>
   <button id="impdir">Importa cartella del vault</button>
   <button id="impfile">Importa zip o file</button>
   <input id="dirpick" type="file" webkitdirectory multiple hidden>
   <input id="filepick" type="file" multiple hidden>
   <button id="export">Esporta tutto (.zip)</button>
+  </details>
 </aside>
 <main>
   <header class="row">
     <button id="menu">Note</button>
     <input id="title" aria-label="Titolo">
     <button id="mode">Leggi</button>
-    <button id="attach">Allega</button>
+    <div id="actions"><button id="attach">Allega</button>
     <button id="rec">Registra audio</button>
     <button id="move">Sposta</button>
-    <button id="del">Elimina</button>
+    <button id="del">Elimina</button></div>
     <input id="pick" type="file" multiple hidden>
   </header>
   <div id="work">
@@ -240,7 +264,7 @@ function render(){
   for(const id of ['mode','attach','rec'])$(id).hidden=map;
   $('editor').hidden=mode===2; $('preview').hidden=mode===0;
   $('work').className=mode===1?'split':'';
-  $('mode').textContent=['Affianca','Leggi','Scrivi'][mode];
+  $('mode').textContent=mode===0&&innerWidth<=700?'Leggi':['Affianca','Leggi','Scrivi'][mode];
   if(map)drawCanvas(); else if(mode)paint();
   const re=linkRe(cur.title), refs=[...notes.values()].filter(n=>n!==cur&&n.body.search(re)>=0);
   $('back').hidden=!refs.length;
@@ -425,17 +449,19 @@ $('canvas').onpointerdown=e=>{
   if(!cv.d||e.target.closest('#tools,a,audio,video,textarea,input,summary'))return;
   const el=e.target.closest('.node'), n=el&&cv.d.nodes.find(x=>x.id===el.dataset.id), v=cv.v;
   if(n&&cv.link&&cv.sel&&cv.sel!==n.id){cv.d.edges.push({id:newId(),fromNode:cv.sel,toNode:n.id});cv.link=false;$('link').textContent='Collega';save_map();drawEdges();return}
+  const wasSel=n&&cv.sel===n.id, s0=el?el.scrollTop:0;
   select(n?n.id:null);
   const moving=!n?[]:n.type!=='group'?[n]:cv.d.nodes.filter(x=>x===n||(x.x>=n.x&&x.y>=n.y&&x.x+x.width<=n.x+n.width&&x.y+x.height<=n.y+n.height));
   const from=moving.map(x=>[x,x.x,x.y]), x0=v.x, y0=v.y; let moved=false;
   const move=m=>{
     const dx=m.clientX-e.clientX, dy=m.clientY-e.clientY; if(Math.abs(dx)+Math.abs(dy)>3)moved=true;
-    if(!moved)return;
+    if(!moved||pinched)return;
+    if(e.pointerType==='touch'&&wasSel&&el.scrollHeight>el.clientHeight+2){el.scrollTop=s0-dy/v.k;moved='scroll';return}
     if(!n){v.x=x0+dx;v.y=y0+dy;apply();return}
     from.forEach(([x,a,b])=>{x.x=Math.round(a+dx/v.k);x.y=Math.round(b+dy/v.k);place($('world').querySelector(`[data-id="${CSS.escape(x.id)}"]`),x)});
     drawEdges();
   };
-  const up=()=>{removeEventListener('pointermove',move);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);if(moved&&n)save_map()};
+  const up=()=>{removeEventListener('pointermove',move);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);if(moved===true&&n)save_map()};
   addEventListener('pointermove',move);addEventListener('pointerup',up);addEventListener('pointercancel',up);
 };
 $('canvas').ondblclick=e=>{
@@ -607,6 +633,19 @@ async function sync(){
 setInterval(()=>{if(!document.hidden)sync()},60000);
 addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
 
+// Zoom con due dita sulle mappe e chiusura del menu
+const fingers=new Map(); let pinched=false;
+const spread=()=>{const [a,b]=[...fingers.values()];return {d:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2}};
+$('canvas').addEventListener('pointerdown',e=>{if(e.target.closest('#tools'))return;if(!fingers.size)pinched=false;fingers.set(e.pointerId,e);if(fingers.size===2)pinched=true});
+addEventListener('pointermove',e=>{
+  if(!fingers.has(e.pointerId))return;
+  if(fingers.size!==2){fingers.set(e.pointerId,e);return}
+  const a=spread(); fingers.set(e.pointerId,e); const b=spread(); if(!cv.v||!a.d)return;
+  cv.v.x+=b.x-a.x; cv.v.y+=b.y-a.y; zoom(b.d/a.d,...off({clientX:b.x,clientY:b.y}));
+});
+for(const t of ['pointerup','pointercancel'])addEventListener(t,e=>fingers.delete(e.pointerId));
+addEventListener('click',e=>{if(e.target===document.body)document.body.classList.remove('open')});
+
 // Importazione da Obsidian
 const MIME={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',svg:'image/svg+xml',bmp:'image/bmp',
   mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg',flac:'audio/flac',webm:'audio/webm',mp4:'video/mp4',mov:'video/quicktime',pdf:'application/pdf'};
@@ -670,6 +709,23 @@ $('filepick').onchange=async e=>{
   else{create('Benvenuto');insert(cur,'# Benvenuto\nScrivi in **Markdown**, collega una [[Seconda nota]] e usa #tag.\n\n- [ ] Allega una foto\n- [ ] Registra un audio\n');cur.demo=true;write('notes',x=>x.put(cur))}
   ui(); sync();
 })();
+</script>
+<button id="update" hidden style="position:fixed;right:12px;bottom:12px;z-index:5;background:var(--acc);color:var(--bg)">Nuova versione: aggiorna</button>
+<script type="module">
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+let tag;
+const button=document.getElementById('update');
+async function check(){
+  try{
+    const r=await fetch('index.html',{method:'HEAD',cache:'no-store'}), t=r.ok&&r.headers.get('etag');
+    if(!t)return;
+    if(tag&&t!==tag)button.hidden=false;
+    tag??=t;
+  }catch(e){}
+}
+button.onclick=()=>location.reload();
+addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
+check();
 </script>
 </body>
 </html>
