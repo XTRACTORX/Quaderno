@@ -163,6 +163,7 @@ body>main{grid-column:2;grid-row:1}
   </div>
   <div id="back"></div>
 </main>
+<button id="relogin" hidden style="position:fixed;left:12px;bottom:12px;z-index:1;background:var(--acc);border-color:var(--acc);color:var(--bg)">Riconnetti a Google</button>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"></script>
@@ -521,23 +522,25 @@ const CLIENT_ID='303247565891-k61c5ulijffb84ma19gthenh0dbb4eq8.apps.googleuserco
 const API='https://www.googleapis.com/drive/v3/files', JSONH={'Content-Type':'application/json; charset=UTF-8'};
 const local={get(k,d){try{return JSON.parse(localStorage.getItem('q-'+k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem('q-'+k,JSON.stringify(v))}catch(e){}}};
 let token=null, tokenClient, folder, busy=false, again=false, syncTimer;
-try{const t=JSON.parse(sessionStorage.getItem('q-token'));if(t&&t.exp>Date.now())token=t.v}catch(e){}
+try{const t=JSON.parse(localStorage.getItem('q-token'));if(t&&t.exp>Date.now())token=t.v}catch(e){}
 const status=t=>$('status').textContent=t;
-const ui=()=>$('login').textContent=token?'Sincronizza ora':'Accedi con Google';
+const ui=()=>{$('login').textContent=token?'Sincronizza ora':'Accedi con Google';$('relogin').hidden=!!token||!local.get('folder')};
+$('relogin').onclick=()=>$('login').onclick();
 function schedule(){clearTimeout(syncTimer);if(token)syncTimer=setTimeout(sync,4000)}
 $('login').onclick=()=>{
   if(token)return sync();
   if(!window.google?.accounts)return alert('Accesso Google non caricato: controlla la connessione e ricarica.');
-  tokenClient||=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:'https://www.googleapis.com/auth/drive.file',callback:r=>{
+  tokenClient||=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:'https://www.googleapis.com/auth/drive.file',login_hint:local.get('email',undefined),callback:r=>{
     if(!r.access_token)return;
-    token=r.access_token; try{sessionStorage.setItem('q-token',JSON.stringify({v:token,exp:Date.now()+(r.expires_in-60)*1000}))}catch(e){}
+    token=r.access_token; try{localStorage.setItem('q-token',JSON.stringify({v:token,exp:Date.now()+(r.expires_in-60)*1000}))}catch(e){}
     ui(); sync();
+    api('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)').then(x=>x.json()).then(j=>local.set('email',j.user.emailAddress)).catch(()=>{});
   }});
   tokenClient.requestAccessToken();
 };
 async function api(url,opt={},tries=0){
   const r=await fetch(url,{...opt,headers:{Authorization:'Bearer '+token,...opt.headers}});
-  if(r.status===401){token=null;sessionStorage.removeItem('q-token');ui();throw new Error('accesso scaduto, accedi di nuovo')}
+  if(r.status===401){token=null;localStorage.removeItem('q-token');ui();throw new Error('accesso scaduto, accedi di nuovo')}
   if([403,429,500,502,503].includes(r.status)&&tries<4){await new Promise(ok=>setTimeout(ok,1000*2**tries));return api(url,opt,tries+1)}
   if(!r.ok)throw new Error('Drive ha risposto '+r.status);
   return r;
