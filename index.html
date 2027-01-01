@@ -95,6 +95,30 @@ summary{cursor:pointer;padding:4px}
  #tools{right:8px;flex-wrap:nowrap;overflow-x:auto}
  #tools button{flex:0 0 auto;font-size:13px}
 }
+/* posizioni fisse: elementi aggiunti da estensioni non spostano il layout */
+body{grid-template-rows:minmax(0,1fr)}
+body>aside{grid-column:1;grid-row:1}
+body>main{grid-column:2;grid-row:1}
+@media(max-width:700px){body>main{grid-column:1}}
+@media(min-width:701px){
+ body{grid-template-columns:270px minmax(0,1fr)}
+ aside{border-right:1px solid var(--line);padding:14px 10px;gap:10px;font-size:14px}
+ button{border-color:transparent}
+ button:hover{background:color-mix(in srgb,var(--ink) 8%,transparent);border-color:transparent}
+ #add,#addmap,#theme,#login{border-color:var(--line);font-size:13px}
+ #add,#addmap,#theme{padding:5px 8px}
+ #add,#add:hover{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+ #theme{margin-left:auto}
+ #list button{border:0;border-radius:6px;padding:5px 10px}
+ #list button.on{background:color-mix(in srgb,var(--acc) 20%,transparent)}
+ #status{color:var(--mut)}
+ header{flex-wrap:nowrap;padding:8px 20px;gap:4px}
+ #title{min-width:0;font-size:20px}
+ #mode,#actions button{white-space:nowrap;font-size:13px;color:var(--mut)}
+ #mode:hover,#actions button:hover{color:var(--ink)}
+ #actions #del:hover{color:#dc2626}
+ #editor,#preview{padding-top:36px}
+}
 </style>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <link rel="manifest" href="manifest.webmanifest">
