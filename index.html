@@ -9,6 +9,7 @@
 <style>
 :root{--bg:#16131f;--side:#100e17;--surf:#1d1929;--ink:#e7e2f3;--mut:#9d94b8;--line:#2f2943;--acc:#a882ff;--acc2:#ff7eb6;--h2:#7dd3fc;--h3:#5eead4;--on:#160f26;color-scheme:dark}
 :root[data-theme=ametista]{--bg:#16131f;--side:#100e17;--surf:#1d1929;--ink:#e7e2f3;--mut:#9d94b8;--line:#2f2943;--acc:#a882ff;--acc2:#ff7eb6;--h2:#7dd3fc;--h3:#5eead4;--on:#160f26;color-scheme:dark}
+:root[data-theme=cobalto]{--bg:#0a1535;--side:#060e27;--surf:#0f1f4d;--ink:#e4ebff;--mut:#93a5da;--line:#1f3678;--acc:#5b8cff;--acc2:#ffd166;--h2:#5fd4ff;--h3:#7ef0c8;--on:#050d26;color-scheme:dark}
 :root[data-theme=notte]{--bg:#131724;--side:#0d101a;--surf:#191f30;--ink:#d6ddf6;--mut:#8b95bb;--line:#28304c;--acc:#7aa2f7;--acc2:#bb9af7;--h2:#7dcfff;--h3:#9ece6a;--on:#0d1220;color-scheme:dark}
 :root[data-theme=bosco]{--bg:#111915;--side:#0b110e;--surf:#17221c;--ink:#dfe9e1;--mut:#8ea497;--line:#253730;--acc:#5fd39a;--acc2:#e6c15a;--h2:#a3d977;--h3:#6fd0d8;--on:#08150f;color-scheme:dark}
 :root[data-theme=brace]{--bg:#1a1411;--side:#120e0c;--surf:#231b17;--ink:#f1e5d9;--mut:#ab9687;--line:#3b2e26;--acc:#ff9150;--acc2:#ffcf5c;--h2:#ff7a76;--h3:#d9b38c;--on:#1d0f06;color-scheme:dark}
@@ -254,6 +255,7 @@ tr:nth-child(even) td{background:color-mix(in srgb,var(--ink) 4%,transparent)}
   <nav id="list"></nav>
   <div id="warn"></div>
   <button id="login">Accedi con Google</button>
+  <button id="logout" hidden>Esci dall’account</button>
   <small id="status" role="status"></small>
   <details id="io"><summary>Importa ed esporta</summary>
   <button id="impdir">Importa cartella del vault</button>
@@ -515,7 +517,7 @@ addEventListener('click',e=>{
   }
   if(tag){$('search').value='#'+tag;renderList();document.body.classList.add('open')}
 });
-const THEMES={ametista:'Ametista',notte:'Notte blu',bosco:'Bosco',brace:'Brace',nero:'Nero OLED',chiaro:'Chiaro'};
+const THEMES={ametista:'Ametista',cobalto:'Blu cobalto',notte:'Notte blu',bosco:'Bosco',brace:'Brace',nero:'Nero OLED',chiaro:'Chiaro'};
 function theme(v){
   if(!THEMES[v])v='ametista'; // anche per i vecchi valori "dark" e "light"
   const root=document.documentElement; root.dataset.theme=v;
@@ -674,7 +676,14 @@ let retries=0;
 function restore(){try{const t=JSON.parse(localStorage.getItem('q-token'));token=t&&t.exp>Date.now()?t.v:null}catch(e){}}
 restore();
 const status=t=>$('status').textContent=t;
-const ui=()=>{$('login').textContent=token?'Sincronizza ora':'Accedi con Google';$('relogin').hidden=!!token||!local.get('folder')};
+const ui=()=>{$('login').textContent=token?'Sincronizza ora':'Accedi con Google';const known=!!local.get('folder')&&!local.get('out');
+  $('relogin').hidden=!!token||!known; $('logout').hidden=!token&&!known};
+function signOut(){
+  token=null; tokenClient=null; clearTimeout(syncTimer); local.set('out',true);
+  try{localStorage.removeItem('q-token');localStorage.removeItem('q-email')}catch(e){}
+  ui(); status('Sei uscito. Le note restano su questo dispositivo.');
+}
+$('logout').onclick=()=>{if(confirm('Uscire dall’account Google? Le note restano su questo dispositivo.'))signOut()};
 $('relogin').onclick=()=>$('login').onclick();
 ui(); status(token?'Collegato, carico le note…':'');
 const resume=()=>{restore();ui();if(token)sync()};
@@ -686,7 +695,7 @@ $('login').onclick=()=>{
   if(!window.google?.accounts)return alert('Accesso Google non caricato: controlla la connessione e ricarica.');
   tokenClient||=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:'https://www.googleapis.com/auth/drive.file',login_hint:local.get('email',undefined),callback:r=>{
     if(!r.access_token)return;
-    token=r.access_token; try{localStorage.setItem('q-token',JSON.stringify({v:token,exp:Date.now()+(r.expires_in-60)*1000}))}catch(e){}
+    token=r.access_token; local.set('out',false); try{localStorage.setItem('q-token',JSON.stringify({v:token,exp:Date.now()+(r.expires_in-60)*1000}))}catch(e){}
     ui(); sync();
     api('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)').then(x=>x.json()).then(j=>local.set('email',j.user.emailAddress)).catch(()=>{});
   }});
@@ -726,6 +735,13 @@ async function sync(){
   if(busy){again=true;return}
   busy=true; let changed=false; status('Sincronizzo…');
   try{
+    // mai copiare le note in un account diverso senza chiederlo
+    const me=(await (await api('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)')).json()).user.emailAddress;
+    const owner=local.get('owner');
+    if(owner&&owner!==me&&!confirm('Le note su questo dispositivo sono collegate a '+owner+'. Collegarle a '+me+'? Verranno copiate nel suo Drive.')){
+      signOut(); busy=false; status('Accesso annullato: account diverso.'); return;
+    }
+    local.set('owner',me);
     const q=encodeURIComponent("name='Quaderno' and mimeType='application/vnd.google-apps.folder' and trashed=false");
     folder=(await (await api(`${API}?q=${q}&orderBy=createdTime`)).json()).files[0]?.id
       ||(await (await api(API,{method:'POST',headers:JSONH,body:JSON.stringify({name:'Quaderno',mimeType:'application/vnd.google-apps.folder'})})).json()).id;
@@ -797,7 +813,7 @@ async function sync(){
       changed=true; status('Scarico: '+(++done));
     }
     if(notes.size>1)for(const n of [...notes.values()])if(n.demo){drop(n);changed=true}
-    retries=0; status('Sincronizzato alle '+new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'}));
+    retries=0; status(me+' · sincronizzato alle '+new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'}));
   }catch(e){
     status('Non sincronizzato: '+e.message);
     if(token&&retries<4){retries++;setTimeout(sync,2000*retries)}
