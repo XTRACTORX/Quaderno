@@ -1,0 +1,88 @@
+name: Crea APK
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+      - name: Prepara il progetto Android
+        run: |
+          mkdir -p android/app/src/main/res/drawable-nodpi
+          cp icon-512.png android/app/src/main/res/drawable-nodpi/icon.png
+          cd android
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          echo 'android.useAndroidX=true' > gradle.properties
+          echo "plugins { id 'com.android.application' version '8.10.1' apply false }" > build.gradle
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'io.github.xtractorx.quaderno'
+              compileSdk 36
+              defaultConfig {
+                  applicationId 'io.github.xtractorx.quaderno'
+                  minSdk 23
+                  targetSdk 36
+                  versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER'))
+                  versionName "1.${System.getenv('GITHUB_RUN_NUMBER')}"
+              }
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv('KS_FILE'))
+                      storeType 'pkcs12'
+                      storePassword System.getenv('KS_PASS')
+                      keyAlias 'quaderno'
+                      keyPassword System.getenv('KS_PASS')
+                  }
+              }
+              buildTypes { release { signingConfig signingConfigs.release } }
+          }
+          dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.7.2' }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="Quaderno" android:icon="@drawable/icon">
+              <meta-data android:name="asset_statements"
+                android:value='[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"web","site":"https://xtractorx.github.io"}}]'/>
+              <activity android:name="com.google.androidbrowserhelper.trusted.LauncherActivity"
+                android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar">
+                <meta-data android:name="android.support.customtabs.trusted.DEFAULT_URL"
+                  android:value="https://xtractorx.github.io/Quaderno/"/>
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+                <intent-filter android:autoVerify="true">
+                  <action android:name="android.intent.action.VIEW"/>
+                  <category android:name="android.intent.category.DEFAULT"/>
+                  <category android:name="android.intent.category.BROWSABLE"/>
+                  <data android:scheme="https" android:host="xtractorx.github.io" android:pathPrefix="/Quaderno/"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+      - name: Compila e firma
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/q.p12"
+          KS_FILE="$RUNNER_TEMP/q.p12" gradle -p android assembleRelease
+          cp android/app/build/outputs/apk/release/app-release.apk quaderno.apk
+      - name: Pubblica il download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "apk-$GITHUB_RUN_NUMBER" quaderno.apk --title "Quaderno APK $GITHUB_RUN_NUMBER" --notes "Scarica e installa quaderno.apk"
