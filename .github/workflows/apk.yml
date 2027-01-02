@@ -55,6 +55,7 @@ jobs:
           echo '<resources><color name="nav">#060e27</color></resources>' > app/src/main/res/values/colors.xml
           cat > app/src/main/res/values/strings.xml <<'EOF'
           <resources>
+            <string name="share_target">{\"action\":\"https://xtractorx.github.io/Quaderno/share\",\"method\":\"POST\",\"enctype\":\"multipart/form-data\",\"params\":{\"title\":\"title\",\"text\":\"text\",\"url\":\"url\",\"files\":[{\"name\":\"files\",\"accept\":[\"image/*\",\"audio/*\",\"video/*\",\"application/pdf\"]}]}}</string>
             <string name="asset_statements">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://xtractorx.github.io\"}}]</string>
           </resources>
           EOF
@@ -75,6 +76,18 @@ jobs:
                 <intent-filter>
                   <action android:name="android.intent.action.MAIN"/>
                   <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+                <meta-data android:name="android.support.customtabs.trusted.METADATA_SHARE_TARGET"
+                  android:resource="@string/share_target"/>
+                <intent-filter>
+                  <action android:name="android.intent.action.SEND"/>
+                  <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                  <category android:name="android.intent.category.DEFAULT"/>
+                    <data android:mimeType="text/plain"/>
+                    <data android:mimeType="image/*"/>
+                    <data android:mimeType="audio/*"/>
+                    <data android:mimeType="video/*"/>
+                    <data android:mimeType="application/pdf"/>
                 </intent-filter>
                 <intent-filter android:autoVerify="true">
                   <action android:name="android.intent.action.VIEW"/>
