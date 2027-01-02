@@ -256,6 +256,10 @@ tr:nth-child(even) td{background:color-mix(in srgb,var(--ink) 4%,transparent)}
 #vtext{background:none;border:0;color:inherit;resize:none;width:100%}
 #vault[hidden],#vault [hidden]{display:none}
 </style>
+<style>
+#list button:has(.snip){flex-wrap:wrap;height:auto}
+.snip{display:block;width:100%;text-align:left;font-size:12px;opacity:.75;padding-left:26px;overflow-wrap:anywhere}
+</style>
 </head>
 <body>
 <aside>
@@ -319,6 +323,20 @@ function write(store,fn){
   t.onabort=()=>$('warn').textContent='Salvataggio fallito: esporta subito le note.';
 }
 const HEAD='%%quaderno-privata%%\n';
+// riga trovata dalla ricerca
+function snippet(b,n,q){
+  const text=n.canvas?(parse(n)?.nodes.map(x=>x.text||x.label||'').join('\n')||''):n.body;
+  const i=text.toLowerCase().indexOf(q); if(i<0)return;
+  const from=Math.max(0,i-30), s=document.createElement('small'), m=document.createElement('mark');
+  s.className='snip'; m.textContent=text.slice(i,i+q.length);
+  s.append((from?'…':'')+text.slice(from,i).replace(/\n/g,' '),m,text.slice(i+q.length,i+q.length+50).replace(/\n/g,' '));
+  b.append(s);
+  b.onclick=()=>{
+    show(n); const ed=$('editor'); if(n.canvas||mode===2)return;
+    if(innerWidth>700){ed.focus();ed.setSelectionRange(i,i+q.length)}
+    ed.scrollTop=ed.scrollHeight*i/ed.value.length-ed.clientHeight/3;
+  };
+}
 function isPriv(n){return !n.canvas&&n.body.startsWith(HEAD)}
 const save=n=>{write('notes',s=>s.put(n));schedule()};
 
@@ -416,7 +434,7 @@ function renderList(){
       d.ontoggle=()=>{if(!q)d.open?openDirs.add(p):openDirs.delete(p)};
       return d;
     }),
-    ...x.n.sort((a,b)=>cmp(a.title,b.title)).map(n=>{const b=document.createElement('button');b.textContent=n.canvas?n.title.replace(/\.canvas$/,''):(isPriv(n)?'🔒 ':'')+n.title;b.className=(n===cur?'on ':'')+(n.canvas?'map':'');b.onclick=()=>show(n);return b})];
+    ...x.n.sort((a,b)=>cmp(a.title,b.title)).map(n=>{const b=document.createElement('button');b.textContent=n.canvas?n.title.replace(/\.canvas$/,''):(isPriv(n)?'🔒 ':'')+n.title;b.className=(n===cur?'on ':'')+(n.canvas?'map':'');b.onclick=()=>show(n);q&&!isPriv(n)&&snippet(b,n,q);return b})];
   $('list').replaceChildren(...build(root,''));
 }
 function render(){
@@ -1146,6 +1164,35 @@ $('voff').onclick=async()=>{
 addEventListener('visibilitychange',()=>{if(document.hidden&&(pw!==null||asking))lock()});
 const render1=render;
 render=()=>{render1();vdraw()};
+</script>
+<script>
+// contenuti arrivati da "Condividi"
+let taking=false;
+async function takeShared(){
+  if(!window.caches||taking)return;
+  if(!cur)return setTimeout(takeShared,300);
+  taking=true;
+  try{
+    const c=await caches.open('quaderno-share');
+    for(const k of await c.keys()){
+      if(!k.url.endsWith('/meta'))continue;
+      const m=await (await c.match(k)).json(), base=k.url.slice(0,-4), list=[];
+      for(const [i,f] of m.files.entries()){
+        const r=await c.match(base+i); if(r)list.push(new File([await r.blob()],f.name||'file',{type:f.type}));
+      }
+      const first=(m.title||m.text||'').split('\n')[0].replace(/https?:\/\/\S+/g,'').trim().slice(0,50);
+      create(first||'Condiviso '+new Date().toLocaleDateString('it-IT').replace(/\//g,'-'));
+      cur.dir='';
+      const text=[m.text,m.url&&!(m.text||'').includes(m.url)?m.url:''].filter(Boolean).join('\n');
+      if(text)insert(cur,text+'\n');
+      addFiles(list,cur); save(cur); renderList();
+      await c.delete(k); for(const i of m.files.keys())await c.delete(base+i);
+    }
+    if(location.search.includes('shared'))history.replaceState(null,'','./');
+  }finally{taking=false}
+}
+takeShared();
+addEventListener('visibilitychange',()=>{if(!document.hidden)takeShared()});
 </script>
 </body>
 </html>

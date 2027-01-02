@@ -8,6 +8,18 @@ self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{
   const req=e.request, url=new URL(req.url);
   const own=url.origin===location.origin, lib=STATIC.includes(url.hostname);
+  if(req.method==='POST'&&own&&url.pathname.endsWith('/share')){
+    e.respondWith((async()=>{
+      const form=await req.formData(), c=await caches.open('quaderno-share');
+      const files=form.getAll('files').filter(f=>f.size), base=new URL('__share/'+Date.now()+'/',self.registration.scope).href;
+      for(const [i,f] of files.entries())await c.put(base+i,new Response(f,{headers:{'Content-Type':f.type}}));
+      await c.put(base+'meta',new Response(JSON.stringify({
+        title:form.get('title'),text:form.get('text'),url:form.get('url'),files:files.map(f=>({name:f.name,type:f.type}))
+      })));
+      return Response.redirect(new URL('./?shared=1',self.registration.scope).href,303);
+    })());
+    return;
+  }
   if(req.method!=='GET'||(!own&&!lib))return; // Google Drive e login passano sempre dalla rete
   e.respondWith((async()=>{
     const cache=await caches.open(CACHE);
