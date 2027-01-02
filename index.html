@@ -246,6 +246,16 @@ tr:nth-child(even) td{background:color-mix(in srgb,var(--ink) 4%,transparent)}
 @media(max-width:700px){#kbar{display:flex;gap:4px;overflow-x:auto;padding:6px;flex-shrink:0;border-top:1px solid var(--line)}#kbar button{flex:0 0 auto;min-width:46px;min-height:42px;border:1px solid var(--line)}}
 #sheet[hidden],#kbar[hidden],#selbar[hidden]{display:none}
 </style>
+<style>
+#vault{flex:1;display:flex;flex-direction:column;min-height:0;overflow:auto}
+#vlock{display:flex;flex-direction:column;gap:10px;max-width:340px;width:100%;margin:auto;padding:16px}
+#vlock input{padding:11px;border-radius:8px;border:1px solid var(--line);background:var(--side);color:var(--ink);font-size:16px}
+#vopen{flex:1;display:flex;flex-direction:column;min-height:0}
+#vopen .row{padding:8px 16px}
+#vtext,#vview{flex:1;overflow:auto;padding:16px max(16px,calc((100% - 720px)/2));font:17px/1.65 Literata,Georgia,serif}
+#vtext{background:none;border:0;color:inherit;resize:none;width:100%}
+#vault[hidden],#vault [hidden]{display:none}
+</style>
 </head>
 <body>
 <aside>
@@ -308,6 +318,8 @@ function write(store,fn){
   const t=db.transaction(store,'readwrite'); fn(t.objectStore(store));
   t.onabort=()=>$('warn').textContent='Salvataggio fallito: esporta subito le note.';
 }
+const HEAD='%%quaderno-privata%%\n';
+function isPriv(n){return !n.canvas&&n.body.startsWith(HEAD)}
 const save=n=>{write('notes',s=>s.put(n));schedule()};
 
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -318,7 +330,7 @@ function embed(raw){
   const [target,size]=raw.split('|'), name=target.trim().split('/').pop(), f=files.get(name);
   if(!f){
     const n=find(name.split('#')[0]);
-    if(n&&n.canvas)return `<a data-note="${esc(n.title)}">${esc(n.title)}</a>`;
+    if(n&&(n.canvas||isPriv(n)))return `<a data-note="${esc(n.title)}">${esc(n.title)}</a>`;
     if(n&&depth<2){depth++;const h=marked.parse(n.body);depth--;return `<div class="embed"><a data-note="${esc(n.title)}">${esc(n.title)}</a>${h}</div>`}
     return '<em>File mancante: '+esc(name)+'</em>';
   }
@@ -392,7 +404,7 @@ const openDirs=new Set();
 function renderList(){
   const q=$('search').value.toLowerCase(), root={d:new Map(),n:[]};
   for(const n of notes.values()){
-    if(!(n.title+'\n'+n.body).toLowerCase().includes(q))continue;
+    if(!(n.title+'\n'+(isPriv(n)?'':n.body)).toLowerCase().includes(q))continue;
     let x=root;
     for(const k of (n.dir||'').split('/').filter(Boolean)){if(!x.d.has(k))x.d.set(k,{d:new Map(),n:[]});x=x.d.get(k)}
     x.n.push(n);
@@ -404,7 +416,7 @@ function renderList(){
       d.ontoggle=()=>{if(!q)d.open?openDirs.add(p):openDirs.delete(p)};
       return d;
     }),
-    ...x.n.sort((a,b)=>cmp(a.title,b.title)).map(n=>{const b=document.createElement('button');b.textContent=n.canvas?n.title.replace(/\.canvas$/,''):n.title;b.className=(n===cur?'on ':'')+(n.canvas?'map':'');b.onclick=()=>show(n);return b})];
+    ...x.n.sort((a,b)=>cmp(a.title,b.title)).map(n=>{const b=document.createElement('button');b.textContent=n.canvas?n.title.replace(/\.canvas$/,''):(isPriv(n)?'🔒 ':'')+n.title;b.className=(n===cur?'on ':'')+(n.canvas?'map':'');b.onclick=()=>show(n);return b})];
   $('list').replaceChildren(...build(root,''));
 }
 function render(){
@@ -446,6 +458,7 @@ function insert(note,text){
   note.t=Date.now(); save(note); render();
 }
 function addFiles(list,note=cur){
+  if(isPriv(note)){alert('Gli allegati non si possono aggiungere alle note private.');return}
   for(const f of list){
     let name=(f.name||'file').replace(/[\[\]\\/|#^]/g,'');
     if(files.has(name)||name.endsWith('.md'))name=Date.now()+'-'+Math.floor(Math.random()*1000)+'-'+name.replace(/\.md$/,'.txt');
@@ -573,7 +586,7 @@ function content(n){
   if(n.type==='file'){
     const name=(n.file||'').split('/').pop(); if(files.has(name))return embed(name);
     const x=find(name); if(!x)return 'File mancante: '+esc(name);
-    return `<a data-note="${esc(x.title)}">${esc(x.title)}</a>`+(x.canvas?'':md(x.body));
+    return `<a data-note="${esc(x.title)}">${esc(x.title)}</a>`+(x.canvas||isPriv(x)?'':md(x.body));
   }
   return md(n.text||'');
 }
@@ -1037,6 +1050,102 @@ kbar.onmousedown=e=>e.preventDefault();
 kbar.onclick=e=>{const b=e.target.closest('button');if(b){ed.focus();ACT[b.textContent]()}};
 render=()=>{render0();kbar.hidden=!!cur.canvas||mode===2};
 W.addEventListener('dblclick',e=>{if(e.target.closest('.h'))e.stopPropagation()});
+</script>
+<script>
+// Note private: AES-GCM, chiave dalla password (PBKDF2). In chiaro solo in memoria.
+let pw=null, asking=null, opened=null, seen='', salt, reading=false, chain=Promise.resolve();
+const keys=new Map();
+const b64=u=>btoa(Array.from(new Uint8Array(u),c=>String.fromCharCode(c)).join(''));
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+function keyFor(p,s){
+  const id=b64(s)+p;
+  if(!keys.has(id))keys.set(id,crypto.subtle.importKey('raw',new TextEncoder().encode(p),'PBKDF2',false,['deriveKey'])
+    .then(k=>crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:s,iterations:310000},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])));
+  return keys.get(id);
+}
+async function seal(text,p,s){
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},await keyFor(p,s),new TextEncoder().encode(text));
+  return HEAD+[b64(s),b64(iv),b64(data)].join('.');
+}
+async function unseal(body,p){
+  const [s,iv,data]=body.slice(HEAD.length).trim().split('.').map(unb64);
+  const text=await crypto.subtle.decrypt({name:'AES-GCM',iv},await keyFor(p,s),data);
+  return {text:new TextDecoder().decode(text),s};
+}
+const box=document.createElement('div'); box.id='vault'; box.hidden=true;
+box.innerHTML=`<div id="vlock"><h2>🔒 Nota privata</h2><p id="vmsg"></p>
+<input id="vp1" type="password" placeholder="Password" autocomplete="off"><input id="vp2" type="password" placeholder="Ripeti la password" autocomplete="off">
+<button id="vok"></button><button id="vno">Annulla</button></div>
+<div id="vopen"><div class="row"><button id="vread">Leggi</button><button id="vclose">Blocca</button><button id="voff">Rimuovi cifratura</button></div>
+<textarea id="vtext" spellcheck="false" aria-label="Testo della nota privata"></textarea><article id="vview"></article></div>`;
+$('work').after(box);
+const lockBtn=document.createElement('button'); lockBtn.textContent='Rendi privata'; $('actions').append(lockBtn);
+const say=t=>$('vmsg').textContent=t;
+function vdraw(){
+  const priv=isPriv(cur), setup=!priv&&asking===cur.id;
+  box.hidden=!priv&&!setup; lockBtn.hidden=priv||setup||!!cur.canvas;
+  if(box.hidden)return;
+  for(const id of ['work','kbar','mode','attach','rec','back'])$(id).hidden=true;
+  const open=priv&&pw!==null&&opened===cur.id;
+  $('vlock').hidden=open; $('vopen').hidden=!open;
+  if(open){
+    if(cur.body!==seen){load();return}
+    $('vtext').hidden=reading; $('vview').hidden=!reading; $('vread').textContent=reading?'Scrivi':'Leggi';
+    if(reading)$('vview').innerHTML=md($('vtext').value);
+    return;
+  }
+  const first=setup&&![...notes.values()].some(isPriv);
+  $('vp2').hidden=!first; $('vno').hidden=!setup; $('vok').textContent=setup?'Cifra la nota':'Sblocca';
+  say(first?'Scegli una password (almeno 8 caratteri). Se la dimentichi, le note private sono perse.':setup?'Inserisci la password delle tue note private.':'');
+  if(priv&&pw!==null)load();
+}
+async function load(){
+  const n=cur, body=n.body;
+  try{
+    const r=await unseal(body,pw); if(cur!==n||pw===null)return;
+    if(opened!==n.id)reading=false;
+    opened=n.id; seen=body; salt=r.s; $('vtext').value=r.text; vdraw();
+  }catch(e){pw=null;opened=null;vdraw();say('Password errata o nota danneggiata.')}
+}
+async function confirmPassword(){
+  const p=$('vp1').value, n=cur;
+  if(!p)return;
+  if(isPriv(n)){pw=p;$('vp1').value='';say('Sblocco…');await load();return}
+  const other=[...notes.values()].find(isPriv);
+  if(!other&&(p.length<8||p!==$('vp2').value))return say('Servono almeno 8 caratteri, uguali nei due campi.');
+  if(other)try{await unseal(other.body,p)}catch(e){return say('Non è la password delle altre note private.')}
+  if(busy)return say('Sincronizzazione in corso: riprova tra un momento.');
+  const plain=n.body, body=await seal(plain,p,crypto.getRandomValues(new Uint8Array(16)));
+  if(cur!==n||n.body!==plain||busy)return say('La nota è cambiata: riprova.');
+  // il vecchio file in chiaro va nel cestino di Drive, quello cifrato è un file nuovo
+  if(n.gid){local.set('dead',[...local.get('dead',[]),{id:n.gid,md5:n.md5}]);for(const k of ['gid','md5','gpath','h'])delete n[k]}
+  delete n.src; delete n.demo; n.body=body; n.t=Date.now(); ed.value=body; save(n);
+  pw=p; asking=null; $('vp1').value=$('vp2').value=''; renderList(); render();
+}
+function lock(){
+  pw=null; asking=null; opened=null; seen=''; keys.clear();
+  for(const id of ['vtext','vp1','vp2'])$(id).value=''; $('vview').innerHTML='';
+  render();
+}
+lockBtn.onclick=()=>{asking=cur.id;render();$('vp1').focus()};
+$('vok').onclick=confirmPassword;
+$('vp1').onkeydown=$('vp2').onkeydown=e=>{if(e.key==='Enter')confirmPassword()};
+$('vno').onclick=lock; $('vclose').onclick=lock;
+$('vread').onclick=()=>{reading=!reading;vdraw()};
+$('vtext').oninput=()=>{
+  const n=cur, text=$('vtext').value, p=pw, s=salt;
+  if(opened!==n.id||p===null)return;
+  chain=chain.then(async()=>{const body=await seal(text,p,s);n.body=body;n.t=Date.now();if(opened===n.id)seen=body;if(cur===n)ed.value=body;save(n)}).catch(()=>alert('Salvataggio della nota privata fallito.'));
+};
+$('voff').onclick=async()=>{
+  const n=cur, text=$('vtext').value;
+  if(!confirm('Rimuovere la cifratura? La nota tornerà leggibile, anche su Drive.'))return;
+  await chain; n.body=text; n.t=Date.now(); ed.value=text; save(n); opened=null; renderList(); render();
+};
+addEventListener('visibilitychange',()=>{if(document.hidden&&(pw!==null||asking))lock()});
+const render1=render;
+render=()=>{render1();vdraw()};
 </script>
 </body>
 </html>
