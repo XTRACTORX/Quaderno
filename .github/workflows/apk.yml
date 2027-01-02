@@ -52,6 +52,7 @@ jobs:
           dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.7.2' }
           EOF
           mkdir -p app/src/main/res/values
+          echo '<resources><color name="nav">#060e27</color></resources>' > app/src/main/res/values/colors.xml
           cat > app/src/main/res/values/strings.xml <<'EOF'
           <resources>
             <string name="asset_statements">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://xtractorx.github.io\"}}]</string>
@@ -65,6 +66,10 @@ jobs:
                 android:resource="@string/asset_statements"/>
               <activity android:name="com.google.androidbrowserhelper.trusted.LauncherActivity"
                 android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar">
+                <meta-data android:name="android.support.customtabs.trusted.NAVIGATION_BAR_COLOR"
+                  android:resource="@color/nav"/>
+                <meta-data android:name="android.support.customtabs.trusted.NAVIGATION_BAR_COLOR_DARK"
+                  android:resource="@color/nav"/>
                 <meta-data android:name="android.support.customtabs.trusted.DEFAULT_URL"
                   android:value="https://xtractorx.github.io/Quaderno/"/>
                 <intent-filter>
